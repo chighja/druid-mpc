@@ -1,0 +1,19 @@
+{
+ "id": "druid",
+ "name": "Druid",
+ "author": "BIG1990",
+ "repo": "chighja/druid-mpc",
+ "kind": "instrument",
+ "style": "polysynth",
+ "tags": [
+  "analog",
+  "polysynth",
+  "poly-mod",
+  "prophet-style",
+  "pads"
+ ],
+ "license": "MIT",
+ "summary": "Prophet-5-style 5-voice analog polysynth with poly-mod, wheel-mod, EQ, Phaser, Chorus and Delay. 103 original presets in 9 banks. Tested offline only (SDK host simulator); not yet run on a device. Needs MPC OS 3.10.1 or later.",
+ "screenshot": "https://raw.githubusercontent.com/chighja/druid-mpc/v1.1.1/docs/previews/druid-filter.jpg",
+ "asset_pattern": "*-mpc-armv7.zip"
+}
