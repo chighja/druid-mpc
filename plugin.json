@@ -1,0 +1,17 @@
+{
+  "name": "Druid",
+  "manufacturer": "BIG1990",
+  "version": "1.1.1",
+  "format": "vst2",
+  "kind": "instrument",
+  "uid": "BdDN",
+  "numInputs": 0,
+  "numOutputs": 2,
+  "category": "Synth",
+  "file32": "VST/druid-arm32.so",
+  "file64": "VST/druid-arm64.so",
+  "description": "Druid: a Prophet-5-style 5-voice analog polysynth with poly-mod, wheel-mod, EQ, phaser, chorus and delay, and 103 presets in 9 banks.",
+  "author": "BIG1990",
+  "url": "",
+  "license": "MIT"
+}
