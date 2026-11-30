@@ -57,6 +57,10 @@ Glide is a 0-10 knob (4 is about 0.2 s); no preset goes above 4. Unison patches 
 - **Brass** (83-94, 12): Sweep Brass, Pop Horns, Poly Brass Stab, Big Section, Trumpet Solo, Trombone Slide, French Horn Warm, Fall Brass, Pulse Brass Chord, Sync Brass Bite, Slow Swell Horns, Low Brass Stack
 - **Pluck** (95-105, 11): Poly Pizz, Gate Pluck, Poly-Mod Pluck, Muted Harp, Hand Drum Pluck, Sync Blip, Dub Stab, Wood Block, Echo Marimba, Thumb Piano, Square Tick
 
+## 1.2.0 - new front panel
+
+Redesigned screens: brushed-silver panel with chicken-head knobs, printed scales and rocker switches. Same sound and parameters as the previous version.
+
 ## Install
 Copy the `BIG1990 - VST - Druid` folder into a folder named `VST2 Plugins` on your MPC drive (see INSTALL.txt in the zip).
 
