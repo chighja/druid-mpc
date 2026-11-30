@@ -137,13 +137,16 @@
           "widget": "knob"
         },
         {
-          "widget": "empty"
+          "param": "Vel > Filter",
+          "widget": "knob"
         },
         {
-          "widget": "empty"
+          "param": "Filter Mode",
+          "widget": "switch"
         },
         {
-          "widget": "empty"
+          "param": "Env Invert",
+          "widget": "switch"
         }
       ]
     },
@@ -217,8 +220,8 @@
       ]
     },
     {
-      "name": "PLAY EQ",
-      "background": "bg_playeq.png",
+      "name": "PLAY",
+      "background": "bg_play.png",
       "controls": [
         {
           "param": "Mode",
@@ -245,171 +248,36 @@
           "widget": "knob"
         },
         {
-          "param": "EQ Mid Q",
-          "widget": "knob"
+          "widget": "empty"
         },
         {
           "widget": "empty"
         },
         {
-          "param": "EQ On",
-          "widget": "switch"
+          "widget": "empty"
         },
         {
-          "param": "EQ Low Freq",
-          "widget": "knob"
+          "widget": "empty"
         },
         {
-          "param": "EQ Mid Freq",
-          "widget": "knob"
+          "widget": "empty"
         },
         {
-          "param": "EQ High Freq",
-          "widget": "knob"
+          "widget": "empty"
         },
         {
-          "param": "EQ Output",
-          "widget": "knob",
-          "polarity": "bipolar"
+          "widget": "empty"
         },
         {
-          "param": "EQ Low Gain",
-          "widget": "knob",
-          "polarity": "bipolar"
+          "widget": "empty"
         },
         {
-          "param": "EQ Mid Gain",
-          "widget": "knob",
-          "polarity": "bipolar"
+          "widget": "empty"
         },
         {
-          "param": "EQ High Gain",
-          "widget": "knob",
-          "polarity": "bipolar"
+          "widget": "empty"
         }
       ]
-    },
-    {
-      "name": "MOD FX",
-      "controls": [
-        {
-          "param": "Chorus On",
-          "widget": "switch"
-        },
-        {
-          "param": "Chorus Speed",
-          "widget": "knob"
-        },
-        {
-          "param": "Chorus Depth",
-          "widget": "knob"
-        },
-        {
-          "param": "Chorus Spread",
-          "widget": "knob"
-        },
-        {
-          "param": "Chorus Intensity",
-          "widget": "knob"
-        },
-        {
-          "param": "Chorus Mix",
-          "widget": "knob"
-        },
-        {
-          "widget": "empty"
-        },
-        {
-          "widget": "empty"
-        },
-        {
-          "param": "Phaser On",
-          "widget": "switch"
-        },
-        {
-          "param": "Phaser Rate",
-          "widget": "knob"
-        },
-        {
-          "param": "Phaser Depth",
-          "widget": "knob"
-        },
-        {
-          "param": "Phaser Center",
-          "widget": "knob"
-        },
-        {
-          "param": "Phaser Feedback",
-          "widget": "knob",
-          "polarity": "bipolar"
-        },
-        {
-          "param": "Phaser Stages",
-          "widget": "knob",
-          "overlay": "menu"
-        },
-        {
-          "param": "Phaser Mix",
-          "widget": "knob"
-        }
-      ],
-      "background": "bg_modfx.png"
-    },
-    {
-      "name": "DELAY",
-      "controls": [
-        {
-          "param": "Delay On",
-          "widget": "switch"
-        },
-        {
-          "param": "Delay Time",
-          "widget": "knob"
-        },
-        {
-          "param": "Delay Sync",
-          "widget": "switch"
-        },
-        {
-          "param": "Delay Division",
-          "widget": "knob",
-          "overlay": "menu"
-        },
-        {
-          "param": "Delay Ratio",
-          "widget": "knob",
-          "polarity": "bipolar"
-        },
-        {
-          "param": "Delay HPF",
-          "widget": "knob"
-        },
-        {
-          "param": "Delay Width",
-          "widget": "knob"
-        },
-        {
-          "param": "Delay Feedback",
-          "widget": "knob"
-        },
-        {
-          "param": "Delay Damp",
-          "widget": "knob"
-        },
-        {
-          "param": "Delay Reso",
-          "widget": "knob"
-        },
-        {
-          "param": "Delay Reso Freq",
-          "widget": "knob"
-        },
-        {
-          "param": "Delay Mix",
-          "widget": "knob"
-        }
-      ],
-      "background": "bg_delay.png"
     }
   ],
   "style": {

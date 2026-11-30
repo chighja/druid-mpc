@@ -8,17 +8,9 @@ A Prophet-5-style polyphonic synthesizer for Akai MPC standalone (MPC OS 3.10.1+
 ## Screens (approximate previews)
 These are mock-ups rendered from the real skin graphics with sample values; the plugin runs on the MPC touchscreen (1280x628).
 
-**DELAY**
-
-![Druid DELAY](docs/previews/druid-delay.jpg)
-
 **FILTER**
 
 ![Druid FILTER](docs/previews/druid-filter.jpg)
-
-**MOD FX**
-
-![Druid MOD FX](docs/previews/druid-mod-fx.jpg)
 
 **MOD**
 
@@ -28,21 +20,21 @@ These are mock-ups rendered from the real skin graphics with sample values; the 
 
 ![Druid OSC](docs/previews/druid-osc.jpg)
 
-**PLAY EQ**
+**PLAY**
 
-![Druid PLAY EQ](docs/previews/druid-play-eq.jpg)
+![Druid PLAY](docs/previews/druid-play.jpg)
 
 
 ## Sound engine
 - 5 voices; **Poly** or **Unison** (one note on all five voices, with glide and optional legato).
 - Oscillator A: saw, pulse or both, with pulse width. Oscillator B: saw, triangle, pulse or saw+tri, with semitone/fine tuning, keyboard on/off, and a **Low Freq** mode that turns it into a modulator. **Sync**, noise, and a **Drift** control for the slightly unstable analog feel.
-- 24 dB resonant low-pass filter, envelope amount, key follow (Off/Half/Full), velocity; separate filter and amp ADSR.
+- 24 dB resonant low-pass ladder that saturates at every pole (or **Band-pass** mode), envelope amount with **Env Invert**, key follow (Off/Half/Full), velocity and **Vel > Filter**; separate filter and amp ADSR.
+- **Analog behaviour:** free-running oscillators; each voice and oscillator has slowly drifting tuning, cutoff, envelope-time and level tolerances (the **Drift** knob scales them); a 12 Hz high-pass on the oscillator bus.
 - **Poly-Mod:** the filter envelope and oscillator B can modulate oscillator A frequency, oscillator A pulse width and the filter cutoff.
 - **Wheel-Mod:** LFO (Tri/Saw/Square/Random, with onset delay) scaled by LFO Amount plus the mod wheel, routed to Freq A, Freq B, PW A, PW B and Filter.
-- Effects: EQ, Phaser, Chorus, Delay (preset-controlled, off by default).
 
 ## Pages (MPC function keys)
-OSC, FILTER (filter + both envelopes), MOD (poly-mod and wheel-mod), PLAY EQ (mode, glide, unison, EQ), MOD FX, DELAY.
+OSC, FILTER (filter + both envelopes + dynamics / mode), MOD (poly-mod and wheel-mod), PLAY (mode, glide, unison, stereo).
 
 ## Presets (106, 9 banks)
 Select with MIDI Program Change (0-105), or CC 3 (value 0-105) as a fallback. Patches lean on Prophet-5 traits: poly-mod, oscillator sync, pulse-width motion, unison solos and thick ensemble pads.
@@ -56,6 +48,14 @@ Glide is a 0-10 knob (4 is about 0.2 s); no preset goes above 4. Unison patches 
 - **Motion** (72-82, 11): Sample & Hold Arp, Random Pitch Bleeps, Poly-Mod Rise, PWM Shimmer, Wind Chimes Wash, Noise Storm, Filter Wobble Pad, Sync Sweeper, Sci-Fi Computer, Phase Drone, Tremolo Strings Slow
 - **Brass** (83-94, 12): Sweep Brass, Pop Horns, Poly Brass Stab, Big Section, Trumpet Solo, Trombone Slide, French Horn Warm, Fall Brass, Pulse Brass Chord, Sync Brass Bite, Slow Swell Horns, Low Brass Stack
 - **Pluck** (95-105, 11): Poly Pizz, Gate Pluck, Poly-Mod Pluck, Muted Harp, Hand Drum Pluck, Sync Blip, Dub Stab, Wood Block, Echo Marimba, Thumb Piano, Square Tick
+
+## 2.0.0 - engine update, effects removed
+
+- Effects (EQ, Phaser, Chorus, Delay) removed; they will return as a separate multi-effects plugin. Parameter numbering changed, so projects saved with 1.x need their automation re-assigned.
+- Per-voice analog behaviour: each voice and each oscillator has its own small, slowly drifting tuning, cutoff, envelope-time and level tolerance (the Drift knob scales it), and oscillators free-run instead of restarting at zero.
+- The ladder now saturates at every pole. New Filter Mode (Low-pass / Band-pass), Env Invert and Vel > Filter (default 25%).
+- A 12 Hz high-pass on the oscillator bus.
+- All presets re-levelled for the new engine.
 
 ## 1.2.0 - new front panel
 
@@ -74,6 +74,6 @@ This folder is a plugin project for the [MPC Plugin Builder SDK](https://github.
     python3 tools/validate.py plugins/Druid
     python3 tools/package.py plugins/Druid
 
-- `releases/` holds the last packaged build (druid-1.1.1-mpc.zip).
+- `releases/` holds the last packaged build (see the release zips).
 - `presets/` has the preset specs and generator scripts. `gen_presets.py` writes `src/presets.inc`. The measure/sweep scripts in `presets/tests/` normalise and check preset loudness with a scripted host (paths inside are for the original workspace).
 - `tools/art2/` and `tools/gen/` generate the skins and page backgrounds. The logo is in `branding/` and the fonts are in `tools/fonts/`; some scripts still point at absolute paths from the original workspace, so adjust those if you re-run them.

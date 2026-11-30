@@ -6,7 +6,7 @@
 //             -> 24 dB resonant low-pass -> amp envelope; filter envelope, LFO with mod wheel.
 // Poly-Mod:   filter envelope and osc B can modulate osc A frequency, osc A pulse width and the filter cutoff.
 // Voice modes: Poly (5 voices) and Unison (one note on all 5 voices, glide).
-// Master: Volume -> soft clip -> EQ -> Phaser -> Chorus -> Delay (fx_chain.h).
+// Master: Volume -> soft clip. (No built-in effects: they move to a separate multi-effects plugin.)
 // Programs: factory programs selectable by Program Change or CC 3.
 //
 // Everything on the audio thread is allocation free.
@@ -19,8 +19,7 @@
 #include "dsp/smoother.h"
 #include "dsp/midi_cc.h"
 #include "dsp/noise.h"
-#include "dsp/tempo.h"
-#include "fx_chain.h"
+#include "big_analog.h"
 
 using namespace mpc::dsp;
 
@@ -28,37 +27,8 @@ namespace {
 
 constexpr int kPresetCC = 3;      // CC 3 = select program 0..102 (fallback for Program Change)
 
-// 4-pole ZDF ladder low-pass with soft-saturated feedback (same model as Sprocket).
-class Ladder
-{
-public:
-    void setSampleRate(double sr) { sr_ = (float)sr; }
-    void reset() { s_[0] = s_[1] = s_[2] = s_[3] = 0.0f; }
-    void set(float hz, float res01)
-    {
-        hz = clamp(hz, 20.0f, sr_ * 0.45f);
-        const float g = std::tan(kPi * hz / sr_);
-        G_ = g / (1.0f + g); b_ = 1.0f - G_;
-        G2_ = G_ * G_; G3_ = G2_ * G_; G4_ = G2_ * G2_;
-        k_ = clamp(res01, 0.0f, 1.0f) * 4.1f;
-        invDen_ = 1.0f / (1.0f + k_ * G4_);
-        comp_ = 1.0f + 0.25f * k_;
-    }
-    float process(float x)
-    {
-        const float S = b_ * (G3_ * s_[0] + G2_ * s_[1] + G_ * s_[2] + s_[3]);
-        const float y4lin = (G4_ * x + S) * invDen_;
-        const float u = fastTanh(x - k_ * y4lin);
-        const float v1 = (u - s_[0]) * G_;  const float y1 = v1 + s_[0]; s_[0] = y1 + v1;
-        const float v2 = (y1 - s_[1]) * G_; const float y2 = v2 + s_[1]; s_[1] = y2 + v2;
-        const float v3 = (y2 - s_[2]) * G_; const float y3 = v3 + s_[2]; s_[2] = y3 + v3;
-        const float v4 = (y3 - s_[3]) * G_; const float y4 = v4 + s_[3]; s_[3] = y4 + v4;
-        return y4 * comp_;
-    }
-private:
-    float sr_ = 44100.0f, s_[4] = {0, 0, 0, 0};
-    float G_ = 0.1f, b_ = 0.9f, G2_ = 0.01f, G3_ = 0.001f, G4_ = 0.0001f, k_ = 0.0f, invDen_ = 1.0f, comp_ = 1.0f;
-};
+using Ladder = big::Ladder;
+
 
 // 2-pole (12 dB) TPT state-variable low-pass.
 class Svf2
@@ -155,11 +125,7 @@ public:
         kCutoff, kReso, kEnvAmt, kKeyFollow, kVelSens,
         kFAttack, kFDecay, kFSustain, kFRelease, kAAttack, kADecay, kASustain, kARelease,
         kLfoShape, kLfoRate, kLfoDelay, kLfoAmount, kWheelAmount, kWmFreqA, kWmFreqB, kWmPwA, kWmPwB, kWmFilter,
-        kFx,   // first effects parameter
-        kEqOn = kFx, kEqLowFreq, kEqLowGain, kEqMidFreq, kEqMidQ, kEqMidGain, kEqHighFreq, kEqHighGain, kEqOutput,
-        kPhOn, kPhRate, kPhDepth, kPhCenter, kPhFeedback, kPhStages, kPhMix,
-        kChOn, kChSpeed, kChDepth, kChSpread, kChIntensity, kChMix,
-        kDlOn, kDlTime, kDlSync, kDlDiv, kDlRatio, kDlHpf, kDlWidth, kDlFeedback, kDlDamp, kDlReso, kDlResoFreq, kDlMix,
+        kFilterVel, kFilterMode, kEnvInvert,
         kNumParams
     };
 
@@ -178,6 +144,7 @@ public:
 
     Druid() : mpc::Plugin(makeInfo())
     {
+        for (int i = 0; i < kNumVoices; ++i) voices_[i].an.seed(i);
         using namespace mpc;
         const std::vector<std::string> ranges = {"32'", "16'", "8'", "4'", "2'"};
 
@@ -231,41 +198,10 @@ public:
         addParam(boolParam  ("wmpa",    "Mod > PW A",   false));
         addParam(boolParam  ("wmpb",    "Mod > PW B",   false));
         addParam(boolParam  ("wmflt",   "Mod > Filter", false));
+        addParam(floatParam ("fvel",    "Vel > Filter", 0.0f, 100.0f, 25.0f, "%", 0));
+        addParam(choiceParam("fmode",   "Filter Mode",  {"Low-pass", "Band-pass"}, 0));
+        addParam(boolParam  ("envinv",  "Env Invert",   false));
 
-        addParam(boolParam ("eqon",   "EQ On",          false));
-        addParam(logParam  ("eqlf",   "EQ Low Freq",    20.0f, 1000.0f, 200.0f, "Hz", 0));
-        addParam(floatParam("eqlg",   "EQ Low Gain",    -15.0f, 15.0f, 0.0f, "dB", 1));
-        addParam(logParam  ("eqmf",   "EQ Mid Freq",    40.0f, 16000.0f, 1000.0f, "Hz", 0));
-        addParam(logParam  ("eqmq",   "EQ Mid Q",       0.5f, 10.0f, 1.0f, "", 2));
-        addParam(floatParam("eqmg",   "EQ Mid Gain",    -15.0f, 15.0f, 0.0f, "dB", 1));
-        addParam(logParam  ("eqhf",   "EQ High Freq",   2000.0f, 20000.0f, 6000.0f, "Hz", 0));
-        addParam(floatParam("eqhg",   "EQ High Gain",   -15.0f, 15.0f, 0.0f, "dB", 1));
-        addParam(floatParam("eqout",  "EQ Output",      -20.0f, 20.0f, 0.0f, "dB", 1));
-        addParam(boolParam ("phon",   "Phaser On",      false));
-        addParam(logParam  ("phrate", "Phaser Rate",    0.05f, 5.0f, 0.5f, "Hz", 2));
-        addParam(floatParam("phdep",  "Phaser Depth",   0.0f, 100.0f, 70.0f, "%", 0));
-        addParam(logParam  ("phctr",  "Phaser Center",  100.0f, 5000.0f, 800.0f, "Hz", 0));
-        addParam(floatParam("phfb",   "Phaser Feedback",-90.0f, 90.0f, 40.0f, "%", 0));
-        addParam(choiceParam("phstg", "Phaser Stages",  {"2", "4", "6", "8", "12"}, 1));
-        addParam(floatParam("phmix",  "Phaser Mix",     0.0f, 100.0f, 50.0f, "%", 0));
-        addParam(boolParam ("chon",   "Chorus On",      false));
-        addParam(logParam  ("chspd",  "Chorus Speed",   0.1f, 1.0f, 0.4f, "Hz", 2));
-        addParam(floatParam("chdep",  "Chorus Depth",   0.0f, 100.0f, 50.0f, "%", 0));
-        addParam(floatParam("chspr",  "Chorus Spread",  0.0f, 100.0f, 60.0f, "%", 0));
-        addParam(floatParam("chint",  "Chorus Intensity", 0.0f, 100.0f, 35.0f, "%", 0));
-        addParam(floatParam("chmix",  "Chorus Mix",     0.0f, 100.0f, 50.0f, "%", 0));
-        addParam(boolParam ("dlon",   "Delay On",       false));
-        addParam(logParam  ("dltime", "Delay Time",     1.0f, 2000.0f, 350.0f, "ms", 0));
-        addParam(boolParam ("dlsync", "Delay Sync",     false));
-        addParam(choiceParam("dldiv", "Delay Division", divisionNames(), kDivisionEighth));
-        addParam(floatParam("dlratio","Delay Ratio",    -50.0f, 50.0f, 0.0f, "%", 0));
-        addParam(logParam  ("dlhpf",  "Delay HPF",      20.0f, 1000.0f, 100.0f, "Hz", 0));
-        addParam(floatParam("dlwid",  "Delay Width",    0.0f, 100.0f, 50.0f, "%", 0));
-        addParam(floatParam("dlfb",   "Delay Feedback", 0.0f, 100.0f, 35.0f, "%", 0));
-        addParam(logParam  ("dldamp", "Delay Damp",     1000.0f, 20000.0f, 8000.0f, "Hz", 0));
-        addParam(floatParam("dlreso", "Delay Reso",     0.0f, 100.0f, 0.0f, "%", 0));
-        addParam(logParam  ("dlrf",   "Delay Reso Freq",100.0f, 10000.0f, 1000.0f, "Hz", 0));
-        addParam(floatParam("dlmix",  "Delay Mix",      0.0f, 100.0f, 30.0f, "%", 0));
 
         if (numParams() != kNumParams) mpc::log("Druid: parameter count mismatch (%d vs %d)", numParams(), (int)kNumParams);
 
@@ -285,14 +221,13 @@ public:
         sr_ = (float)sampleRate;
         for (auto& v : voices_)
         {
-            v.lad.setSampleRate(sampleRate);
+            v.lad.setSampleRate(sampleRate); v.dc.setSampleRate((float)sampleRate);
             v.fenv.setSampleRate(sampleRate); v.aenv.setSampleRate(sampleRate);
         }
         lfo_.setSampleRate(sampleRate);
         controllers_.prepare(sampleRate, 10.0f);
         volume_.setTime(10.0f, sampleRate);
         volume_.snap(dbToGain(get(kVolume)));
-        fx_.prepare(sampleRate);
     }
 
     void reset() override
@@ -303,7 +238,6 @@ public:
         lfo_.reset(); controllers_.reset();
         volume_.snap(dbToGain(get(kVolume)));
         lastMode_ = -1;
-        fx_.reset();
     }
 
     // ----- audio ------------------------------------------------------------
@@ -332,7 +266,6 @@ public:
             L[i] = softClip(L[i] * g);
             R[i] = softClip(R[i] * g);
         }
-        if (R != L) fx_.process(L, R, ctx.numFrames, ctx.transport.bpm, readFx());
     }
 
 private:
@@ -345,6 +278,7 @@ private:
     {
         Osc o1, o2;
         Ladder lad;
+        big::VoiceAnalog an; big::DcBlock dc; float velNorm = 1.0f;
         ADSR fenv, aenv;
         Smoother glide;                // MIDI note number (semitones)
         Xorshift32 rng{0x2545F491u};
@@ -365,6 +299,7 @@ private:
         float lA = 1, lB = 0, noise = 0, pmEnv = 0, pmB = 0; bool pmFreqA = false, pmPwA = false, pmFilter = false;
         float cutoff = 3000, reso = 0.2f, envAmt = 0.4f, keyFol = 0.5f, velSens = 0.4f;
         float lfoAmount = 0, wheelAmount = 0.5f; bool wmFA = true, wmFB = true, wmPA = false, wmPB = false, wmF = false;
+        float fVel = 0.25f, envSign = 1.0f; bool band = false;
         float lfoDelayMs = 0, detune = 10, spread = 0.5f, portaMs = 0, bendRange = 2, drift = 0.35f;
     } s_{};
 
@@ -387,6 +322,7 @@ private:
         s_.wmFA = getBool(kWmFreqA); s_.wmFB = getBool(kWmFreqB); s_.wmPA = getBool(kWmPwA); s_.wmPB = getBool(kWmPwB); s_.wmF = getBool(kWmFilter);
         s_.lfoDelayMs = get(kLfoDelay); s_.detune = get(kDetune); s_.spread = get(kSpread) * 0.01f; s_.drift = get(kDrift) * 0.01f;
         s_.portaMs = glideKnobToMs(get(kGlide));
+        s_.fVel = get(kFilterVel) * 0.01f; s_.band = getInt(kFilterMode) == 1; s_.envSign = getBool(kEnvInvert) ? -1.0f : 1.0f;
         s_.bendRange = (float)getInt(kBendRange);
 
         volume_.setTarget(dbToGain(get(kVolume)));
@@ -397,7 +333,8 @@ private:
         const float aa = get(kAAttack), ad = get(kADecay), as = get(kASustain) * 0.01f, ar = get(kARelease);
         for (auto& v : voices_)
         {
-            v.aenv.set(aa, ad, as, ar); v.fenv.set(fa, fd, fs, fr);
+            const float em = v.an.envMul(s_.drift);
+            v.aenv.set(aa * em, ad * em, as, ar * em); v.fenv.set(fa * em, fd * em, fs, fr * em);
             v.glide.setTime(s_.portaMs, ctx.sampleRate);
         }
     }
@@ -412,21 +349,6 @@ private:
         s_.legato = getBool(kLegato);
     }
 
-    big::FxParams readFx() const
-    {
-        big::FxParams p;
-        p.eqOn = getBool(kEqOn); p.eqLowF = get(kEqLowFreq); p.eqLowG = get(kEqLowGain); p.eqMidF = get(kEqMidFreq);
-        p.eqMidQ = get(kEqMidQ); p.eqMidG = get(kEqMidGain); p.eqHighF = get(kEqHighFreq); p.eqHighG = get(kEqHighGain); p.eqOut = get(kEqOutput);
-        static const int stg[5] = {2, 4, 6, 8, 12};
-        p.phOn = getBool(kPhOn); p.phRate = get(kPhRate); p.phDepth = get(kPhDepth) * 0.01f; p.phCenter = get(kPhCenter);
-        p.phFb = get(kPhFeedback) * 0.01f; p.phStages = stg[clamp(getInt(kPhStages), 0, 4)]; p.phMix = get(kPhMix) * 0.01f;
-        p.chOn = getBool(kChOn); p.chSpeed = get(kChSpeed); p.chDepth = get(kChDepth) * 0.01f; p.chSpread = get(kChSpread) * 0.01f;
-        p.chInt = get(kChIntensity) * 0.01f; p.chMix = get(kChMix) * 0.01f;
-        p.dlOn = getBool(kDlOn); p.dlSync = getBool(kDlSync); p.dlTimeMs = get(kDlTime); p.dlDiv = getInt(kDlDiv);
-        p.dlRatio = get(kDlRatio) * 0.01f; p.dlHpf = get(kDlHpf); p.dlWidth = get(kDlWidth) * 0.01f; p.dlFb = get(kDlFeedback) * 0.01f;
-        p.dlDamp = get(kDlDamp); p.dlReso = get(kDlReso) * 0.01f; p.dlResoF = get(kDlResoFreq); p.dlMix = get(kDlMix) * 0.01f;
-        return p;
-    }
 
     // ----- MIDI -------------------------------------------------------------
     void handleMidi(const mpc::MidiEvent& ev)
@@ -494,16 +416,16 @@ private:
         {
             Voice& v = voices_[g * nv + k];
             const bool ringing = v.aenv.isActive();
-            if (s_.mode == 0) v.detuneCt = driftFor(g * nv + k) * s_.drift;
-            else v.detuneCt = ((float)k / (float)(nv - 1) * 2.0f - 1.0f) * s_.detune + driftFor(k) * s_.drift;
+            if (s_.mode == 0) v.detuneCt = 0.0f;
+            else v.detuneCt = ((float)k / (float)(nv - 1) * 2.0f - 1.0f) * s_.detune;
             float pan = 0.0f;
             if (s_.mode == 0) pan = clamp((note - 60) / 36.0f, -1.0f, 1.0f) * s_.spread * 0.6f;
             else pan = ((float)k / (float)(nv - 1) * 2.0f - 1.0f) * s_.spread * 0.9f;
             equalPowerPan(pan, v.gl, v.gr);
             v.gain = 1.0f / std::sqrt((float)nv);
-            v.velGain = velGain;
+            v.velGain = velGain; v.velNorm = (float)vel / 127.0f;
             if (glideFromRinging && ringing && s_.portaMs > 0.0f) v.glide.setTarget((float)note); else v.glide.snap((float)note);
-            if (!ringing) { v.o1.ph = 0.0f; v.o2.ph = (s_.mode >= 1) ? std::fmod(0.137f * (float)(k + 1), 1.0f) : 0.0f; v.lad.reset(); v.o2last = 0.0f; }
+            if (!ringing) { v.o1.ph = v.an.rng.unit(); v.o2.ph = v.an.startPhase(v.o1.ph); v.lad.reset(); v.o2last = 0.0f; v.dc.reset(); }   // free-running: random phases
             v.note = note;
             v.fenv.noteOn(); v.aenv.noteOn();
             v.lfoFade = 0.0f; v.ctrl = 0;
@@ -612,19 +534,21 @@ private:
 
             if ((v.ctrl++ & ctrlMask) == 0)
             {
+                v.an.tick((float)(ctrlMask + 1) / sr_);
                 const float note = v.glide.value() + v.detuneCt * 0.01f;
+                const float c1 = v.an.cents(0, s_.drift) * 0.01f, c2 = v.an.cents(1, s_.drift) * 0.01f;
                 const float common = note + bendSemis_;
-                float semA = common + (s_.wmFA ? lfo * 6.0f : 0.0f) + (s_.pmFreqA ? s_.pmEnv * fe * 12.0f : 0.0f);
+                float semA = common + c1 + (s_.wmFA ? lfo * 6.0f : 0.0f) + (s_.pmFreqA ? s_.pmEnv * fe * 12.0f : 0.0f);
                 v.inc1 = midiToHz(semA) * s_.ratioA / sr_;
                 if (s_.bLow) v.inc2 = 0.5f * std::exp2((s_.semiB + 12.0f) * 0.25f) / sr_;
                 else
                 {
                     const float base = s_.bKbd ? common : (48.0f + bendSemis_ * 0.0f);
-                    v.inc2 = midiToHz(base + (s_.wmFB ? lfo * 6.0f : 0.0f) + s_.semiB) * s_.ratioB / sr_;
+                    v.inc2 = midiToHz(base + (s_.bKbd ? c2 : 0.0f) + (s_.wmFB ? lfo * 6.0f : 0.0f) + s_.semiB) * s_.ratioB / sr_;
                 }
                 v.pw1 = clamp(s_.pwA + (s_.wmPA ? lfo * 0.45f : 0.0f) + (s_.pmPwA ? s_.pmEnv * fe * 0.45f : 0.0f), 0.05f, 0.95f);
                 v.pw2 = clamp(s_.pwB + (s_.wmPB ? lfo * 0.45f : 0.0f), 0.05f, 0.95f);
-                float oct = s_.envAmt * fe * 6.0f + (s_.wmF ? lfo * 3.0f : 0.0f) + (s_.pmFilter ? s_.pmEnv * fe * 6.0f : 0.0f)
+                float oct = s_.envAmt * s_.envSign * fe * 6.0f + (v.velNorm - 1.0f) * 3.0f * s_.fVel + v.an.cutoffOct(s_.drift) + (s_.wmF ? lfo * 3.0f : 0.0f) + (s_.pmFilter ? s_.pmEnv * fe * 6.0f : 0.0f)
                           + s_.keyFol * (v.glide.value() - 60.0f) / 12.0f;
                 if (audioFilt) oct += s_.pmB * v.o2last * 3.0f;
                 v.cutHz = s_.cutoff * std::exp2(clamp(oct, -10.0f, 10.0f));
@@ -644,9 +568,11 @@ private:
             }
             if (s_.lB > 0.0f || s_.pmB > 0.0f || s_.bLow) { bool w2; float f2; y2 = v.o2.tickMask(v.inc2, s_.maskB, v.pw2, w2, f2); v.o2last = y2; }
             float x = (y1 * s_.lA + (s_.bLow ? 0.0f : y2 * s_.lB) + (s_.noise > 0.0f ? v.rng.nextBipolar() * s_.noise : 0.0f)) * 0.5f;
+            x = v.dc.process(x);
             x = v.lad.process(x);
+            if (s_.band) x = (v.lad.tap2() - v.lad.tap4()) * 2.0f;
 
-            const float amp = ae * v.velGain * v.gain;
+            const float amp = ae * v.velGain * v.gain * v.an.gainMul(s_.drift);
             const float o = x * amp * 1.6f;
             L[i] += o * v.gl;
             if (R) R[i] += o * v.gr;
@@ -667,7 +593,6 @@ private:
     MidiControllers controllers_;
     Smoother volume_;
     float lfoBuf_[kChunk] = {0};
-    big::FxChain fx_;
     mpc::ProcessContext* ctx_ = nullptr;
 };
 
