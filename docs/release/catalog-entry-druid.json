@@ -13,7 +13,7 @@
   "pads"
  ],
  "license": "MIT",
- "summary": "Prophet-5-style 5-voice analog polysynth with poly-mod, wheel-mod, band-pass filter mode, envelope invert, free-running oscillators and per-voice analog drift. 106 original presets in 9 banks. Tested offline only (SDK host simulator); not yet run on a device. Needs MPC OS 3.10.1 or later.",
- "screenshot": "https://raw.githubusercontent.com/chighja/druid-mpc/v2.0.0/docs/previews/druid-osc.jpg",
+ "summary": "Prophet-5-style 16-voice analog polysynth with poly-mod, wheel-mod, band-pass filter mode, envelope invert, free-running oscillators and per-voice analog drift. 106 original presets in 9 banks, chorus and phaser. Tested offline only (SDK host simulator); not yet run on a device. Needs MPC OS 3.10.1 or later.",
+ "screenshot": "https://raw.githubusercontent.com/chighja/druid-mpc/v2.1.0/docs/previews/druid-osc.jpg",
  "asset_pattern": "*-mpc-armv7.zip"
 }

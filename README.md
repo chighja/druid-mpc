@@ -24,9 +24,13 @@ These are mock-ups rendered from the real skin graphics with sample values; the 
 
 ![Druid PLAY](docs/previews/druid-play.jpg)
 
+**MOD FX**
+
+![Druid MOD FX](docs/previews/druid-mod-fx.jpg)
+
 
 ## Sound engine
-- 5 voices; **Poly** or **Unison** (one note on all five voices, with glide and optional legato).
+- 16 voices in Poly; **Poly** or **Unison** (one note on a stack of five voices, with glide and optional legato).
 - Oscillator A: saw, pulse or both, with pulse width. Oscillator B: saw, triangle, pulse or saw+tri, with semitone/fine tuning, keyboard on/off, and a **Low Freq** mode that turns it into a modulator. **Sync**, noise, and a **Drift** control for the slightly unstable analog feel.
 - 24 dB resonant low-pass ladder that saturates at every pole (or **Band-pass** mode), envelope amount with **Env Invert**, key follow (Off/Half/Full), velocity and **Vel > Filter**; separate filter and amp ADSR.
 - **Analog behaviour:** free-running oscillators; each voice and oscillator has slowly drifting tuning, cutoff, envelope-time and level tolerances (the **Drift** knob scales them); a 12 Hz high-pass on the oscillator bus.
@@ -34,7 +38,7 @@ These are mock-ups rendered from the real skin graphics with sample values; the 
 - **Wheel-Mod:** LFO (Tri/Saw/Square/Random, with onset delay) scaled by LFO Amount plus the mod wheel, routed to Freq A, Freq B, PW A, PW B and Filter.
 
 ## Pages (MPC function keys)
-OSC, FILTER (filter + both envelopes + dynamics / mode), MOD (poly-mod and wheel-mod), PLAY (mode, glide, unison, stereo).
+OSC, FILTER (filter + both envelopes + dynamics / mode), MOD (poly-mod and wheel-mod), PLAY (mode, glide, unison, stereo), MOD FX (chorus, phaser).
 
 ## Presets (106, 9 banks)
 Select with MIDI Program Change (0-105), or CC 3 (value 0-105) as a fallback. Patches lean on Prophet-5 traits: poly-mod, oscillator sync, pulse-width motion, unison solos and thick ensemble pads.
@@ -48,6 +52,12 @@ Glide is a 0-10 knob (4 is about 0.2 s); no preset goes above 4. Unison patches 
 - **Motion** (72-82, 11): Sample & Hold Arp, Random Pitch Bleeps, Poly-Mod Rise, PWM Shimmer, Wind Chimes Wash, Noise Storm, Filter Wobble Pad, Sync Sweeper, Sci-Fi Computer, Phase Drone, Tremolo Strings Slow
 - **Brass** (83-94, 12): Sweep Brass, Pop Horns, Poly Brass Stab, Big Section, Trumpet Solo, Trombone Slide, French Horn Warm, Fall Brass, Pulse Brass Chord, Sync Brass Bite, Slow Swell Horns, Low Brass Stack
 - **Pluck** (95-105, 11): Poly Pizz, Gate Pluck, Poly-Mod Pluck, Muted Harp, Hand Drum Pluck, Sync Blip, Dub Stab, Wood Block, Echo Marimba, Thumb Piano, Square Tick
+
+## 2.1.0 - Chorus and Phaser back, 16 voices
+
+- New **MOD FX** page: Chorus (speed, depth, spread, intensity, mix) and Phaser (rate, depth, center, feedback, 2-12 stages, mix). Both default to off, and the programs that used a chorus or phaser have it switched on again. EQ, Delay and Reverb stay removed for the future multi-effects plugin. The new controls are added at the end of the parameter list, so 2.0.0 automation keeps working.
+- Poly mode is now **16 voices** (was 5). Unison stays a 5-voice stack on one note.
+- A smooth bus limiter ahead of the output soft clipper keeps big chords from clipping. Volume now goes up to +24 dB (was +6 dB) so programs that had been boosted by the removed EQ can be levelled properly. All 106 programs re-levelled.
 
 ## 2.0.0 - engine update, effects removed
 
