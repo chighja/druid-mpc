@@ -4,7 +4,7 @@ A Prophet-style 8-voice polyphonic synthesizer for Akai MPC standalone (MPC OS 3
 
 ## Sound engine
 Druid 3 runs on the **Profit-08 engine** by sd88me ([mpc-vst-profit8](https://github.com/sd88me/mpc-vst-profit8), GPL-3), which models the analog behavior of a classic 8-voice two-oscillator polysynth. Druid keeps its own controls, pages, skin and 106 presets; every control is translated into the engine's program on the fly. Druid is not affiliated with, or endorsed by, the makers of any instrument its engine was modelled on.
-- 8 voices; **Poly** or **Unison** (one note on every voice; Detune picks the engine's unison spread), glide and optional legato. Mono sounds use last-note priority.
+- 8 voices (a layered or split program shares them between its layers); **Poly** or **Unison** (one note on every voice; Detune picks the engine's unison spread), glide and optional legato. Mono sounds use last-note priority.
 - Oscillator A: saw or pulse (with width). Oscillator B: saw, triangle, pulse or saw+tri, semitone/fine tuning, keyboard on/off. **Sync**, noise, and a **Drift** control (the engine's slop).
 - 4-pole resonant low-pass (Band-pass mode selects the 2-pole), envelope amount and invert, key follow, velocity; separate filter and amp ADSR.
 - **Poly-Mod:** an envelope routed to Freq A, PW A or the filter. **Wheel-Mod:** LFO (Tri/Saw/Square/Random) scaled by LFO Amount plus the mod wheel, routed to Freq A/B, PW A/B and Filter.
@@ -15,9 +15,10 @@ Druid 3 runs on the **Profit-08 engine** by sd88me ([mpc-vst-profit8](https://gi
 OSC, FILTER (filter + both envelopes), MOD (poly-mod, LFO and wheel-mod), PLAY (mode, glide, unison), MOD FX (chorus, phaser).
 
 ## Presets (422, 4 banks)
-Patch names follow the 256-program factory list of the instrument the Profit-08 engine models (banks F1 and F2) plus two community banks (T = a 128-name bank, C = classic re-creations); the sounds themselves are original Druid patches written for each name by type (bass, lead, sync, pad, strings, brass, keys, organ, bell, pluck, percussion, fx), then level-balanced. No program data from any of those banks is used or shipped. Select from the MPC's preset list.
-- Patches that relied on the original's step sequencer, arpeggiator or second layer (names like "Seq", "Arp", "A&B") are single-layer sounds without the sequence: Druid has neither.
-- Glide never exceeds 4 on any patch. Mono and unison sounds use last-note priority.
+Each preset is a real 384-byte program, loaded into the engine as it is: both layers, split/stack modes, all four LFOs, the mod matrix, envelope 3, the gated sequencer and the arpeggiator (these follow the MPC's tempo and transport). The Druid controls show the closest equivalent of the loaded program, and moving a control changes just that part of the sound.
+- **F1 / F2:** the 256-program factory set (Prophet '08 Programs v1.0). **T:** Terris bank 1 (128). **C:** the 38 classic re-creations of the Jonas Sjostrom bank. These programs belong to their authors; this repository ships them only for use with Druid, and they are not covered by the GPL.
+- 16 programs that make their sound with a self-oscillating filter and both oscillators off get a tiny noise seed so the engine starts them. Nine still stay silent or nearly so in this engine: F1-016 Aliens, F1-053 Blip, F2-069 Dial Tonez, F2-084 SilentMovie, T-114 Synth Jaw Harp, T-115 High Bell, C-012 Classic ToyPiano, C-033 Classic Alien and C-038 Classic Reso Bells.
+- Programs are chosen from the MPC's preset list. MIDI program change and bank select are ignored. Preset volume was balanced per program.
 - "Basic Patch" (F1-128) is the engine's init program.
 
 ## Install
