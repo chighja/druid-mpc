@@ -14,8 +14,11 @@ Druid 3 runs on the **Profit-08 engine** by sd88me ([mpc-vst-profit8](https://gi
 ## Pages (MPC function keys)
 OSC, FILTER (filter + both envelopes), MOD (poly-mod, LFO and wheel-mod), PLAY (mode, glide, unison), MOD FX (chorus, phaser).
 
-## Presets
-One program, **Basic Patch**: the Profit-08 engine's own init program (saw + saw, 8', filter open, no modulation), which is where the new preset set will be built from. The 106 Druid 2 patches were retired. Mono sounds use last-note priority; glide never exceeds 4 on any patch.
+## Presets (422, 4 banks)
+Patch names follow the 256-program factory list of the instrument the Profit-08 engine models (banks F1 and F2) plus two community banks (T = a 128-name bank, C = classic re-creations); the sounds themselves are original Druid patches written for each name by type (bass, lead, sync, pad, strings, brass, keys, organ, bell, pluck, percussion, fx), then level-balanced. No program data from any of those banks is used or shipped. Select from the MPC's preset list.
+- Patches that relied on the original's step sequencer, arpeggiator or second layer (names like "Seq", "Arp", "A&B") are single-layer sounds without the sequence: Druid has neither.
+- Glide never exceeds 4 on any patch. Mono and unison sounds use last-note priority.
+- "Basic Patch" (F1-128) is the engine's init program.
 
 ## Install
 Copy the `BIG1990 - VST - Druid` folder into a folder named `VST2 Plugins` on your MPC drive (see INSTALL.txt in the zip).
