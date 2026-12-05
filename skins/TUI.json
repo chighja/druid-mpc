@@ -2327,7 +2327,14 @@
                 ]
             },
             {
-                "key": "Parameter 18",
+                "key": "Parameter 22",
+                "value": [
+                    "Off",
+                    "On"
+                ]
+            },
+            {
+                "key": "Parameter 23",
                 "value": [
                     "Off",
                     "On"
@@ -2341,21 +2348,7 @@
                 ]
             },
             {
-                "key": "Parameter 25",
-                "value": [
-                    "Off",
-                    "On"
-                ]
-            },
-            {
-                "key": "Parameter 26",
-                "value": [
-                    "Off",
-                    "On"
-                ]
-            },
-            {
-                "key": "Parameter 30",
+                "key": "Parameter 28",
                 "value": [
                     "Off",
                     "Half",
@@ -2363,12 +2356,33 @@
                 ]
             },
             {
-                "key": "Parameter 40",
+                "key": "Parameter 38",
                 "value": [
                     "Tri",
                     "Saw",
                     "Square",
                     "Random"
+                ]
+            },
+            {
+                "key": "Parameter 42",
+                "value": [
+                    "Off",
+                    "On"
+                ]
+            },
+            {
+                "key": "Parameter 43",
+                "value": [
+                    "Off",
+                    "On"
+                ]
+            },
+            {
+                "key": "Parameter 44",
+                "value": [
+                    "Off",
+                    "On"
                 ]
             },
             {
@@ -2386,17 +2400,10 @@
                 ]
             },
             {
-                "key": "Parameter 47",
-                "value": [
-                    "Off",
-                    "On"
-                ]
-            },
-            {
                 "key": "Parameter 48",
                 "value": [
-                    "Off",
-                    "On"
+                    "Low-pass",
+                    "Band-pass"
                 ]
             },
             {
@@ -2407,28 +2414,14 @@
                 ]
             },
             {
-                "key": "Parameter 51",
-                "value": [
-                    "Low-pass",
-                    "Band-pass"
-                ]
-            },
-            {
-                "key": "Parameter 52",
+                "key": "Parameter 50",
                 "value": [
                     "Off",
                     "On"
                 ]
             },
             {
-                "key": "Parameter 53",
-                "value": [
-                    "Off",
-                    "On"
-                ]
-            },
-            {
-                "key": "Parameter 58",
+                "key": "Parameter 55",
                 "value": [
                     "2",
                     "4",
@@ -2438,7 +2431,7 @@
                 ]
             },
             {
-                "key": "Parameter 60",
+                "key": "Parameter 57",
                 "value": [
                     "Off",
                     "On"
@@ -2577,7 +2570,7 @@
                                 "map": [
                                     {
                                         "key": "Data",
-                                        "value": "Parameter 19"
+                                        "value": "Parameter 18"
                                     }
                                 ]
                             },
@@ -2693,7 +2686,7 @@
                                 "map": [
                                     {
                                         "key": "Data",
-                                        "value": "Parameter 20"
+                                        "value": "Parameter 19"
                                     }
                                 ]
                             },
@@ -2797,7 +2790,7 @@
                             "version": 2,
                             "componentData": {
                                 "version": 1,
-                                "name": "B Low Freq",
+                                "name": "Sync",
                                 "type": "toggle",
                                 "data": {
                                     "version": 1,
@@ -2826,35 +2819,6 @@
                             "version": 2,
                             "componentData": {
                                 "version": 1,
-                                "name": "Sync",
-                                "type": "toggle",
-                                "data": {
-                                    "version": 1,
-                                    "handleName": "Data"
-                                }
-                            },
-                            "handle remapping": {
-                                "version": 1,
-                                "map": [
-                                    {
-                                        "key": "Data",
-                                        "value": "Parameter 18"
-                                    }
-                                ]
-                            },
-                            "bounds": {
-                                "version": 1,
-                                "acceptsHWFocus": "Yes",
-                                "showWhenDataModelInvalid": "Hide",
-                                "whenVisible": "Always",
-                                "boundsType": "Absolute",
-                                "bounds": "664 356 136 230"
-                            }
-                        },
-                        {
-                            "version": 2,
-                            "componentData": {
-                                "version": 1,
                                 "name": "Noise",
                                 "type": "faderUni",
                                 "data": {
@@ -2867,7 +2831,7 @@
                                 "map": [
                                     {
                                         "key": "Data",
-                                        "value": "Parameter 21"
+                                        "value": "Parameter 20"
                                     }
                                 ]
                             },
@@ -2877,7 +2841,7 @@
                                 "showWhenDataModelInvalid": "Hide",
                                 "whenVisible": "Always",
                                 "boundsType": "Absolute",
-                                "bounds": "800 356 136 230"
+                                "bounds": "664 356 136 230"
                             }
                         },
                         {
@@ -2906,7 +2870,7 @@
                                 "showWhenDataModelInvalid": "Hide",
                                 "whenVisible": "Always",
                                 "boundsType": "Absolute",
-                                "bounds": "936 356 136 230"
+                                "bounds": "800 356 136 230"
                             }
                         },
                         {
@@ -2935,7 +2899,7 @@
                                 "showWhenDataModelInvalid": "Hide",
                                 "whenVisible": "Always",
                                 "boundsType": "Absolute",
-                                "bounds": "1072 356 136 230"
+                                "bounds": "936 356 136 230"
                             }
                         }
                     ]
@@ -2944,7 +2908,7 @@
                     "66 42 556 242",
                     "658 42 556 242",
                     "66 350 556 242",
-                    "658 350 556 242"
+                    "658 350 420 242"
                 ]
             },
             {
@@ -2987,7 +2951,7 @@
                                 "map": [
                                     {
                                         "key": "Data",
-                                        "value": "Parameter 27"
+                                        "value": "Parameter 25"
                                     }
                                 ]
                             },
@@ -3016,7 +2980,7 @@
                                 "map": [
                                     {
                                         "key": "Data",
-                                        "value": "Parameter 28"
+                                        "value": "Parameter 26"
                                     }
                                 ]
                             },
@@ -3045,7 +3009,7 @@
                                 "map": [
                                     {
                                         "key": "Data",
-                                        "value": "Parameter 29"
+                                        "value": "Parameter 27"
                                     }
                                 ]
                             },
@@ -3074,7 +3038,7 @@
                                 "map": [
                                     {
                                         "key": "Data",
-                                        "value": "Parameter 30"
+                                        "value": "Parameter 28"
                                     }
                                 ]
                             },
@@ -3103,7 +3067,7 @@
                                 "map": [
                                     {
                                         "key": "Data",
-                                        "value": "Parameter 32"
+                                        "value": "Parameter 30"
                                     }
                                 ]
                             },
@@ -3132,7 +3096,7 @@
                                 "map": [
                                     {
                                         "key": "Data",
-                                        "value": "Parameter 33"
+                                        "value": "Parameter 31"
                                     }
                                 ]
                             },
@@ -3161,7 +3125,7 @@
                                 "map": [
                                     {
                                         "key": "Data",
-                                        "value": "Parameter 34"
+                                        "value": "Parameter 32"
                                     }
                                 ]
                             },
@@ -3190,7 +3154,7 @@
                                 "map": [
                                     {
                                         "key": "Data",
-                                        "value": "Parameter 35"
+                                        "value": "Parameter 33"
                                     }
                                 ]
                             },
@@ -3219,7 +3183,7 @@
                                 "map": [
                                     {
                                         "key": "Data",
-                                        "value": "Parameter 36"
+                                        "value": "Parameter 34"
                                     }
                                 ]
                             },
@@ -3248,7 +3212,7 @@
                                 "map": [
                                     {
                                         "key": "Data",
-                                        "value": "Parameter 37"
+                                        "value": "Parameter 35"
                                     }
                                 ]
                             },
@@ -3277,7 +3241,7 @@
                                 "map": [
                                     {
                                         "key": "Data",
-                                        "value": "Parameter 38"
+                                        "value": "Parameter 36"
                                     }
                                 ]
                             },
@@ -3306,7 +3270,7 @@
                                 "map": [
                                     {
                                         "key": "Data",
-                                        "value": "Parameter 39"
+                                        "value": "Parameter 37"
                                     }
                                 ]
                             },
@@ -3335,7 +3299,7 @@
                                 "map": [
                                     {
                                         "key": "Data",
-                                        "value": "Parameter 31"
+                                        "value": "Parameter 29"
                                     }
                                 ]
                             },
@@ -3364,7 +3328,7 @@
                                 "map": [
                                     {
                                         "key": "Data",
-                                        "value": "Parameter 50"
+                                        "value": "Parameter 47"
                                     }
                                 ]
                             },
@@ -3393,7 +3357,7 @@
                                 "map": [
                                     {
                                         "key": "Data",
-                                        "value": "Parameter 51"
+                                        "value": "Parameter 48"
                                     }
                                 ]
                             },
@@ -3422,7 +3386,7 @@
                                 "map": [
                                     {
                                         "key": "Data",
-                                        "value": "Parameter 52"
+                                        "value": "Parameter 49"
                                     }
                                 ]
                             },
@@ -3484,7 +3448,7 @@
                                 "map": [
                                     {
                                         "key": "Data",
-                                        "value": "Parameter 22"
+                                        "value": "Parameter 21"
                                     }
                                 ]
                             },
@@ -3501,8 +3465,37 @@
                             "version": 2,
                             "componentData": {
                                 "version": 1,
-                                "name": "PM Osc B",
-                                "type": "knobUni",
+                                "name": "PM > Freq A",
+                                "type": "toggle",
+                                "data": {
+                                    "version": 1,
+                                    "handleName": "Data"
+                                }
+                            },
+                            "handle remapping": {
+                                "version": 1,
+                                "map": [
+                                    {
+                                        "key": "Data",
+                                        "value": "Parameter 22"
+                                    }
+                                ]
+                            },
+                            "bounds": {
+                                "version": 1,
+                                "acceptsHWFocus": "Yes",
+                                "showWhenDataModelInvalid": "Hide",
+                                "whenVisible": "Always",
+                                "boundsType": "Absolute",
+                                "bounds": "208 48 136 230"
+                            }
+                        },
+                        {
+                            "version": 2,
+                            "componentData": {
+                                "version": 1,
+                                "name": "PM > PW A",
+                                "type": "toggle",
                                 "data": {
                                     "version": 1,
                                     "handleName": "Data"
@@ -3523,14 +3516,14 @@
                                 "showWhenDataModelInvalid": "Hide",
                                 "whenVisible": "Always",
                                 "boundsType": "Absolute",
-                                "bounds": "208 48 136 230"
+                                "bounds": "344 48 136 230"
                             }
                         },
                         {
                             "version": 2,
                             "componentData": {
                                 "version": 1,
-                                "name": "PM > Freq A",
+                                "name": "PM > Filter",
                                 "type": "toggle",
                                 "data": {
                                     "version": 1,
@@ -3552,35 +3545,6 @@
                                 "showWhenDataModelInvalid": "Hide",
                                 "whenVisible": "Always",
                                 "boundsType": "Absolute",
-                                "bounds": "344 48 136 230"
-                            }
-                        },
-                        {
-                            "version": 2,
-                            "componentData": {
-                                "version": 1,
-                                "name": "PM > PW A",
-                                "type": "toggle",
-                                "data": {
-                                    "version": 1,
-                                    "handleName": "Data"
-                                }
-                            },
-                            "handle remapping": {
-                                "version": 1,
-                                "map": [
-                                    {
-                                        "key": "Data",
-                                        "value": "Parameter 25"
-                                    }
-                                ]
-                            },
-                            "bounds": {
-                                "version": 1,
-                                "acceptsHWFocus": "Yes",
-                                "showWhenDataModelInvalid": "Hide",
-                                "whenVisible": "Always",
-                                "boundsType": "Absolute",
                                 "bounds": "480 48 136 230"
                             }
                         },
@@ -3588,8 +3552,8 @@
                             "version": 2,
                             "componentData": {
                                 "version": 1,
-                                "name": "PM > Filter",
-                                "type": "toggle",
+                                "name": "LFO Shape",
+                                "type": "radio4_LFOShape",
                                 "data": {
                                     "version": 1,
                                     "handleName": "Data"
@@ -3600,7 +3564,7 @@
                                 "map": [
                                     {
                                         "key": "Data",
-                                        "value": "Parameter 26"
+                                        "value": "Parameter 38"
                                     }
                                 ]
                             },
@@ -3617,8 +3581,37 @@
                             "version": 2,
                             "componentData": {
                                 "version": 1,
-                                "name": "LFO Shape",
-                                "type": "radio4_LFOShape",
+                                "name": "LFO Rate",
+                                "type": "knobUni",
+                                "data": {
+                                    "version": 1,
+                                    "handleName": "Data"
+                                }
+                            },
+                            "handle remapping": {
+                                "version": 1,
+                                "map": [
+                                    {
+                                        "key": "Data",
+                                        "value": "Parameter 39"
+                                    }
+                                ]
+                            },
+                            "bounds": {
+                                "version": 1,
+                                "acceptsHWFocus": "Yes",
+                                "showWhenDataModelInvalid": "Hide",
+                                "whenVisible": "Always",
+                                "boundsType": "Absolute",
+                                "bounds": "800 48 136 230"
+                            }
+                        },
+                        {
+                            "version": 2,
+                            "componentData": {
+                                "version": 1,
+                                "name": "LFO Amount",
+                                "type": "knobUni",
                                 "data": {
                                     "version": 1,
                                     "handleName": "Data"
@@ -3639,14 +3632,14 @@
                                 "showWhenDataModelInvalid": "Hide",
                                 "whenVisible": "Always",
                                 "boundsType": "Absolute",
-                                "bounds": "800 48 136 230"
+                                "bounds": "936 48 136 230"
                             }
                         },
                         {
                             "version": 2,
                             "componentData": {
                                 "version": 1,
-                                "name": "LFO Rate",
+                                "name": "Wheel Amount",
                                 "type": "knobUni",
                                 "data": {
                                     "version": 1,
@@ -3668,15 +3661,15 @@
                                 "showWhenDataModelInvalid": "Hide",
                                 "whenVisible": "Always",
                                 "boundsType": "Absolute",
-                                "bounds": "936 48 136 230"
+                                "bounds": "1072 48 136 230"
                             }
                         },
                         {
                             "version": 2,
                             "componentData": {
                                 "version": 1,
-                                "name": "LFO Delay",
-                                "type": "knobUni",
+                                "name": "Mod > Freq A",
+                                "type": "toggle",
                                 "data": {
                                     "version": 1,
                                     "handleName": "Data"
@@ -3697,15 +3690,15 @@
                                 "showWhenDataModelInvalid": "Hide",
                                 "whenVisible": "Always",
                                 "boundsType": "Absolute",
-                                "bounds": "1072 48 136 230"
+                                "bounds": "72 356 136 230"
                             }
                         },
                         {
                             "version": 2,
                             "componentData": {
                                 "version": 1,
-                                "name": "LFO Amount",
-                                "type": "knobUni",
+                                "name": "Mod > Freq B",
+                                "type": "toggle",
                                 "data": {
                                     "version": 1,
                                     "handleName": "Data"
@@ -3726,15 +3719,15 @@
                                 "showWhenDataModelInvalid": "Hide",
                                 "whenVisible": "Always",
                                 "boundsType": "Absolute",
-                                "bounds": "72 356 136 230"
+                                "bounds": "208 356 136 230"
                             }
                         },
                         {
                             "version": 2,
                             "componentData": {
                                 "version": 1,
-                                "name": "Wheel Amount",
-                                "type": "knobUni",
+                                "name": "Mod > PW A",
+                                "type": "toggle",
                                 "data": {
                                     "version": 1,
                                     "handleName": "Data"
@@ -3755,14 +3748,14 @@
                                 "showWhenDataModelInvalid": "Hide",
                                 "whenVisible": "Always",
                                 "boundsType": "Absolute",
-                                "bounds": "208 356 136 230"
+                                "bounds": "344 356 136 230"
                             }
                         },
                         {
                             "version": 2,
                             "componentData": {
                                 "version": 1,
-                                "name": "Mod > Freq A",
+                                "name": "Mod > PW B",
                                 "type": "toggle",
                                 "data": {
                                     "version": 1,
@@ -3784,14 +3777,14 @@
                                 "showWhenDataModelInvalid": "Hide",
                                 "whenVisible": "Always",
                                 "boundsType": "Absolute",
-                                "bounds": "344 356 136 230"
+                                "bounds": "480 356 136 230"
                             }
                         },
                         {
                             "version": 2,
                             "componentData": {
                                 "version": 1,
-                                "name": "Mod > Freq B",
+                                "name": "Mod > Filter",
                                 "type": "toggle",
                                 "data": {
                                     "version": 1,
@@ -3813,94 +3806,7 @@
                                 "showWhenDataModelInvalid": "Hide",
                                 "whenVisible": "Always",
                                 "boundsType": "Absolute",
-                                "bounds": "480 356 136 230"
-                            }
-                        },
-                        {
-                            "version": 2,
-                            "componentData": {
-                                "version": 1,
-                                "name": "Mod > PW A",
-                                "type": "toggle",
-                                "data": {
-                                    "version": 1,
-                                    "handleName": "Data"
-                                }
-                            },
-                            "handle remapping": {
-                                "version": 1,
-                                "map": [
-                                    {
-                                        "key": "Data",
-                                        "value": "Parameter 47"
-                                    }
-                                ]
-                            },
-                            "bounds": {
-                                "version": 1,
-                                "acceptsHWFocus": "Yes",
-                                "showWhenDataModelInvalid": "Hide",
-                                "whenVisible": "Always",
-                                "boundsType": "Absolute",
                                 "bounds": "664 356 136 230"
-                            }
-                        },
-                        {
-                            "version": 2,
-                            "componentData": {
-                                "version": 1,
-                                "name": "Mod > PW B",
-                                "type": "toggle",
-                                "data": {
-                                    "version": 1,
-                                    "handleName": "Data"
-                                }
-                            },
-                            "handle remapping": {
-                                "version": 1,
-                                "map": [
-                                    {
-                                        "key": "Data",
-                                        "value": "Parameter 48"
-                                    }
-                                ]
-                            },
-                            "bounds": {
-                                "version": 1,
-                                "acceptsHWFocus": "Yes",
-                                "showWhenDataModelInvalid": "Hide",
-                                "whenVisible": "Always",
-                                "boundsType": "Absolute",
-                                "bounds": "800 356 136 230"
-                            }
-                        },
-                        {
-                            "version": 2,
-                            "componentData": {
-                                "version": 1,
-                                "name": "Mod > Filter",
-                                "type": "toggle",
-                                "data": {
-                                    "version": 1,
-                                    "handleName": "Data"
-                                }
-                            },
-                            "handle remapping": {
-                                "version": 1,
-                                "map": [
-                                    {
-                                        "key": "Data",
-                                        "value": "Parameter 49"
-                                    }
-                                ]
-                            },
-                            "bounds": {
-                                "version": 1,
-                                "acceptsHWFocus": "Yes",
-                                "showWhenDataModelInvalid": "Hide",
-                                "whenVisible": "Always",
-                                "boundsType": "Absolute",
-                                "bounds": "936 356 136 230"
                             }
                         }
                     ]
@@ -3909,7 +3815,7 @@
                     "66 42 556 242",
                     "658 42 556 242",
                     "66 350 556 242",
-                    "658 350 420 242"
+                    "658 350 148 242"
                 ]
             },
             {
@@ -4157,7 +4063,7 @@
                                 "map": [
                                     {
                                         "key": "Data",
-                                        "value": "Parameter 60"
+                                        "value": "Parameter 57"
                                     }
                                 ]
                             },
@@ -4186,7 +4092,7 @@
                                 "map": [
                                     {
                                         "key": "Data",
-                                        "value": "Parameter 61"
+                                        "value": "Parameter 58"
                                     }
                                 ]
                             },
@@ -4215,7 +4121,7 @@
                                 "map": [
                                     {
                                         "key": "Data",
-                                        "value": "Parameter 62"
+                                        "value": "Parameter 59"
                                     }
                                 ]
                             },
@@ -4244,7 +4150,7 @@
                                 "map": [
                                     {
                                         "key": "Data",
-                                        "value": "Parameter 63"
+                                        "value": "Parameter 60"
                                     }
                                 ]
                             },
@@ -4273,7 +4179,7 @@
                                 "map": [
                                     {
                                         "key": "Data",
-                                        "value": "Parameter 64"
+                                        "value": "Parameter 61"
                                     }
                                 ]
                             },
@@ -4302,7 +4208,7 @@
                                 "map": [
                                     {
                                         "key": "Data",
-                                        "value": "Parameter 65"
+                                        "value": "Parameter 62"
                                     }
                                 ]
                             },
@@ -4331,7 +4237,7 @@
                                 "map": [
                                     {
                                         "key": "Data",
-                                        "value": "Parameter 53"
+                                        "value": "Parameter 50"
                                     }
                                 ]
                             },
@@ -4360,7 +4266,7 @@
                                 "map": [
                                     {
                                         "key": "Data",
-                                        "value": "Parameter 54"
+                                        "value": "Parameter 51"
                                     }
                                 ]
                             },
@@ -4389,7 +4295,7 @@
                                 "map": [
                                     {
                                         "key": "Data",
-                                        "value": "Parameter 55"
+                                        "value": "Parameter 52"
                                     }
                                 ]
                             },
@@ -4418,7 +4324,7 @@
                                 "map": [
                                     {
                                         "key": "Data",
-                                        "value": "Parameter 56"
+                                        "value": "Parameter 53"
                                     }
                                 ]
                             },
@@ -4447,7 +4353,7 @@
                                 "map": [
                                     {
                                         "key": "Data",
-                                        "value": "Parameter 57"
+                                        "value": "Parameter 54"
                                     }
                                 ]
                             },
@@ -4476,7 +4382,7 @@
                                 "map": [
                                     {
                                         "key": "Data",
-                                        "value": "Parameter 58"
+                                        "value": "Parameter 55"
                                     }
                                 ]
                             },
@@ -4505,7 +4411,7 @@
                                 "map": [
                                     {
                                         "key": "Data",
-                                        "value": "Parameter 59"
+                                        "value": "Parameter 56"
                                     }
                                 ]
                             },

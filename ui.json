@@ -58,10 +58,6 @@
           "widget": "switch"
         },
         {
-          "param": "B Low Freq",
-          "widget": "switch"
-        },
-        {
           "param": "Sync",
           "widget": "switch"
         },
@@ -76,6 +72,9 @@
         {
           "param": "Volume",
           "widget": "fader"
+        },
+        {
+          "widget": "empty"
         }
       ]
     },
@@ -159,10 +158,6 @@
           "widget": "knob"
         },
         {
-          "param": "PM Osc B",
-          "widget": "knob"
-        },
-        {
           "param": "PM > Freq A",
           "widget": "switch"
         },
@@ -180,10 +175,6 @@
         },
         {
           "param": "LFO Rate",
-          "widget": "knob"
-        },
-        {
-          "param": "LFO Delay",
           "widget": "knob"
         },
         {
@@ -213,6 +204,12 @@
         {
           "param": "Mod > Filter",
           "widget": "switch"
+        },
+        {
+          "widget": "empty"
+        },
+        {
+          "widget": "empty"
         },
         {
           "widget": "empty"

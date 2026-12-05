@@ -1,131 +1,53 @@
-// Druid.cpp - a Prophet-5-style 5-voice polysynth for the MPC, by BIG1990 (original design, not an emulation).
+// Druid.cpp - a Prophet-style 8-voice analog polysynth for the MPC, by BIG1990.
 //
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: GPL-3.0-or-later
 //
-// Per voice:  osc A (saw / pulse, combinable) + osc B (saw / tri / pulse, can be a low-frequency modulator) + noise
-//             -> 24 dB resonant low-pass -> amp envelope; filter envelope, LFO with mod wheel.
-// Poly-Mod:   filter envelope and osc B can modulate osc A frequency, osc A pulse width and the filter cutoff.
-// Voice modes: Poly (5 voices) and Unison (one note on all 5 voices, glide).
-// Master: Volume -> soft clip. (No built-in effects: they move to a separate multi-effects plugin.)
-// Programs: factory programs selectable by Program Change or CC 3.
-//
-// Everything on the audio thread is allocation free.
-
+// Druid 3 runs on the Profit-08 engine (sd88me/mpc-vst-profit8, GPL-3): 8 voices, two analog oscillators, 4-pole ladder with
+// the engine's analog modelling, 4 LFOs, 3 envelopes. Druid's own parameters (unchanged order, so saved projects still load)
+// are translated into the engine's 384-byte program (layer A) on every change; Druid's chorus and phaser follow the engine.
+// The original (2.x) Druid voice engine was MIT; see README.
 #include <cstring>
+#include <cmath>
+#include <algorithm>
 #include "mpc_plugin.h"
 #include "dsp/math.h"
-#include "dsp/adsr.h"
-#include "dsp/lfo.h"
 #include "dsp/smoother.h"
-#include "dsp/midi_cc.h"
-#include "dsp/noise.h"
-#include "big_analog.h"
 #include "big_modfx.h"
-
-using namespace mpc::dsp;
+#include "engine.h"
 
 namespace {
-
-constexpr int kPresetCC = 3;      // CC 3 = select program 0..102 (fallback for Program Change)
-
-using Ladder = big::Ladder;
-
-
-// 2-pole (12 dB) TPT state-variable low-pass.
-class Svf2
+static inline float dbToG(float db) { return std::pow(10.0f, db / 20.0f); }
+static inline int ci(float v, int lo, int hi) { int x = (int)std::lround(v); return x < lo ? lo : x > hi ? hi : x; }
+// Inverse of the engine's tables (curves.c): seconds -> index.
+static int envIdx(float ms)
 {
-public:
-    void reset() { ic1_ = ic2_ = 0.0f; }
-    void set(float hz, float res01, float sr)
-    {
-        hz = clamp(hz, 20.0f, sr * 0.45f);
-        const float g = std::tan(kPi * hz / sr);
-        const float k = 1.0f / (0.6f + clamp(res01, 0.0f, 1.0f) * 9.0f);
-        a1_ = 1.0f / (1.0f + g * (g + k)); a2_ = g * a1_; a3_ = g * a2_;
-    }
-    float process(float x)
-    {
-        const float v3 = x - ic2_;
-        const float v1 = a1_ * ic1_ + a2_ * v3;
-        const float v2 = ic2_ + a2_ * ic1_ + a3_ * v3;
-        ic1_ = flushDenormal(2.0f * v1 - ic1_); ic2_ = flushDenormal(2.0f * v2 - ic2_);
-        return v2;
-    }
-private:
-    float ic1_ = 0, ic2_ = 0, a1_ = 0.1f, a2_ = 0.1f, a3_ = 0.01f;
-};
-
-// PolyBLEP oscillator with external phase access (needed for hard sync and cross modulation).
-struct Osc
+    static const float bp[][2] = {{0,0},{50,500},{55,700},{60,1000},{67,1700},{73,2400},{76,2700},{80,3100},{117,10700},{127,14500}};
+    if (ms <= 1.0f) return 0;
+    for (int i = 1; i < 10; ++i) if (ms <= bp[i][1])
+        return ci(bp[i-1][0] + (ms - bp[i-1][1]) * (bp[i][0] - bp[i-1][0]) / (bp[i][1] - bp[i-1][1]), 0, 127);
+    return 127;
+}
+static int lfoIdx(float hz)
 {
-    float ph = 0.0f;
-    static float blep(float t, float dt)
-    {
-        if (t < dt) { t /= dt; return t + t - t * t - 1.0f; }
-        if (t > 1.0f - dt) { t = (t - 1.0f) / dt; return t * t + t + t + 1.0f; }
-        return 0.0f;
-    }
-    // mask bits: 1 saw, 2 pulse(pw), 4 triangle (any combination is summed).
-    float tickMask(float dt, int mask, float pw, bool& wrapped, float& frac)
-    {
-        dt = clamp(dt, 1.0e-5f, 0.45f);
-        float y = 0.0f; int cnt = 0;
-        if (mask & 1) { y += 2.0f * ph - 1.0f - blep(ph, dt); ++cnt; }
-        if (mask & 2)
-        {
-            float t2 = ph - pw; if (t2 < 0.0f) t2 += 1.0f;
-            float p = (ph < pw ? 1.0f : -1.0f) + blep(ph, dt) - blep(t2, dt);
-            p -= (2.0f * pw - 1.0f); y += p; ++cnt;
-        }
-        if (mask & 4) { y += 4.0f * std::fabs(ph - 0.5f) - 1.0f; ++cnt; }
-        if (cnt > 1) y *= 0.7f;
-        ph += dt; wrapped = false; frac = 0.0f;
-        if (ph >= 1.0f) { ph -= 1.0f; wrapped = true; frac = ph / dt; }
-        return y;
-    }
-    // wave: 0 tri, 1 saw, 2 pulse(pw), 3 square. Returns the sample; sets wrapped/frac when the phase wrapped.
-    float tick(float dt, int wave, float pw, bool& wrapped, float& frac)
-    {
-        dt = clamp(dt, 1.0e-5f, 0.45f);
-        float y;
-        switch (wave)
-        {
-            case 0:  y = 4.0f * std::fabs(ph - 0.5f) - 1.0f; break;                       // triangle
-            case 1:  y = 2.0f * ph - 1.0f - blep(ph, dt); break;                           // saw
-            default:
-            {
-                const float w = (wave == 3) ? 0.5f : pw;
-                float t2 = ph - w; if (t2 < 0.0f) t2 += 1.0f;
-                y = (ph < w ? 1.0f : -1.0f) + blep(ph, dt) - blep(t2, dt);
-                y -= (2.0f * w - 1.0f);                                                     // remove DC from narrow pulses
-                break;
-            }
-        }
-        ph += dt; wrapped = false; frac = 0.0f;
-        if (ph >= 1.0f) { ph -= 1.0f; wrapped = true; frac = ph / dt; }
-        return y;
-    }
-};
-
-
-// Glide knob is 0..10; time grows roughly with the square of the knob (4 is about 0.2 s, 10 about 1.5 s).
-static inline float glideKnobToMs(float g) { return g <= 0.0f ? 0.0f : 1500.0f * std::pow(g * 0.1f, 2.2f); }
-
+    static const float bp[][2] = {{0,0.0333f},{1,0.04f},{13,0.16f},{20,0.4f},{31,1.0f},{46,2.0f},{76,5.0f},{86,7.0f},{89,7.7f}};
+    if (hz < 8.1757989f) { for (int i = 1; i < 9; ++i) if (hz <= bp[i][1]) return ci(bp[i-1][0] + (hz - bp[i-1][1]) * (bp[i][0] - bp[i-1][0]) / (bp[i][1] - bp[i-1][1]), 0, 89); return 89; }
+    return ci(90 + 12.0f * std::log2(hz / 8.1757989f), 90, 166);
+}
 } // namespace
 
 class Druid : public mpc::Plugin
 {
 public:
-    // [P] Parameter order is permanent (host automation uses the index).
+    // [P] Parameter order is permanent (host automation and saved projects use the index).
     enum Params
     {
         kVolume, kMode, kGlide, kLegato, kDetune, kSpread, kBendRange, kDrift,
-        kARange, kAWave, kAPW, kBRange, kBWave, kBPW, kBSemi, kBFine, kBKbd, kBLow, kSync,
+        kARange, kAWave, kAPW, kBRange, kBWave, kBPW, kBSemi, kBFine, kBKbd, kSync,
         kALevel, kBLevel, kNoise,
-        kPmEnv, kPmB, kPmFreqA, kPmPwA, kPmFilter,
+        kPmEnv, kPmFreqA, kPmPwA, kPmFilter,
         kCutoff, kReso, kEnvAmt, kKeyFollow, kVelSens,
         kFAttack, kFDecay, kFSustain, kFRelease, kAAttack, kADecay, kASustain, kARelease,
-        kLfoShape, kLfoRate, kLfoDelay, kLfoAmount, kWheelAmount, kWmFreqA, kWmFreqB, kWmPwA, kWmPwB, kWmFilter,
+        kLfoShape, kLfoRate, kLfoAmount, kWheelAmount, kWmFreqA, kWmFreqB, kWmPwA, kWmPwB, kWmFilter,
         kFilterVel, kFilterMode, kEnvInvert,
         kPhOn, kPhRate, kPhDepth, kPhCenter, kPhFeedback, kPhStages, kPhMix,
         kChOn, kChSpeed, kChDepth, kChSpread, kChIntensity, kChMix,
@@ -135,19 +57,14 @@ public:
     static mpc::PluginInfo makeInfo()
     {
         mpc::PluginInfo i;
-        i.name = "Druid";
-        i.vendor = "BIG1990";
-        i.uniqueId = MPC_FOURCC('B', 'd', 'D', 'N');   // must match "uid" in plugin.json
-        i.version = 1000;
-        i.isInstrument = true;
-        i.numInputs = 0;
-        i.numOutputs = 2;
+        i.name = "Druid"; i.vendor = "BIG1990";
+        i.uniqueId = MPC_FOURCC('B', 'd', 'D', 'N');
+        i.version = 3000; i.isInstrument = true; i.numInputs = 0; i.numOutputs = 2;
         return i;
     }
 
     Druid() : mpc::Plugin(makeInfo())
     {
-        for (int i = 0; i < kNumVoices; ++i) voices_[i].an.seed(i);
         using namespace mpc;
         const std::vector<std::string> ranges = {"32'", "16'", "8'", "4'", "2'"};
 
@@ -156,9 +73,9 @@ public:
         addParam(floatParam ("glide",   "Glide",        0.0f, 10.0f, 0.0f, "", 1));
         addParam(boolParam  ("legato",  "Legato",       true));
         addParam(floatParam ("detune",  "Unison Detune",0.0f, 50.0f, 10.0f, "ct", 0));
-        addParam(floatParam ("spread",  "Stereo Spread",0.0f, 100.0f, 50.0f, "%", 0));
-        addParam(intParam   ("bend",    "Bend Range",   0, 12, 2, "st"));
-        addParam(floatParam ("drift",   "Drift",        0.0f, 100.0f, 35.0f, "%", 0));
+        addParam(floatParam ("spread",  "Stereo Spread",0.0f, 100.0f, 0.0f, "%", 0));
+        addParam(intParam   ("bend",    "Bend Range",   0, 12, 4, "st"));
+        addParam(floatParam ("drift",   "Drift",        0.0f, 100.0f, 40.0f, "%", 0));
         addParam(choiceParam("arange",  "A Range",      ranges, 2));
         addParam(choiceParam("awave",   "A Wave",       {"Saw", "Pulse", "Saw+Pls"}, 0));
         addParam(floatParam ("apw",     "A PW",         5.0f, 95.0f, 50.0f, "%", 0));
@@ -166,34 +83,31 @@ public:
         addParam(choiceParam("bwave",   "B Wave",       {"Saw", "Tri", "Pulse", "Saw+Tri"}, 0));
         addParam(floatParam ("bpw",     "B PW",         5.0f, 95.0f, 50.0f, "%", 0));
         addParam(intParam   ("bsemi",   "B Semitone",   -12, 12, 0, "st"));
-        addParam(floatParam ("bfine",   "B Fine",       -100.0f, 100.0f, 5.0f, "ct", 0));
+        addParam(floatParam ("bfine",   "B Fine",       -100.0f, 100.0f, 1.0f, "ct", 0));
         addParam(boolParam  ("bkbd",    "B Keyboard",   true));
-        addParam(boolParam  ("blow",    "B Low Freq",   false));
         addParam(boolParam  ("sync",    "Sync",         false));
         addParam(floatParam ("alvl",    "A Level",      0.0f, 100.0f, 100.0f, "%", 0));
-        addParam(floatParam ("blvl",    "B Level",      0.0f, 100.0f, 0.0f, "%", 0));
+        addParam(floatParam ("blvl",    "B Level",      0.0f, 100.0f, 100.0f, "%", 0));
         addParam(floatParam ("noise",   "Noise",        0.0f, 100.0f, 0.0f, "%", 0));
         addParam(floatParam ("pmenv",   "PM Filt Env",  0.0f, 100.0f, 0.0f, "%", 0, 0.6f));
-        addParam(floatParam ("pmb",     "PM Osc B",     0.0f, 100.0f, 0.0f, "%", 0, 0.6f));
         addParam(boolParam  ("pmfa",    "PM > Freq A",  false));
         addParam(boolParam  ("pmpw",    "PM > PW A",    false));
         addParam(boolParam  ("pmflt",   "PM > Filter",  false));
-        addParam(logParam   ("cutoff",  "Cutoff",       20.0f, 18000.0f, 3000.0f, "Hz", 0));
-        addParam(floatParam ("reso",    "Resonance",    0.0f, 100.0f, 20.0f, "%", 0));
-        addParam(floatParam ("envamt",  "Env Amount",   -100.0f, 100.0f, 40.0f, "%", 0));
-        addParam(choiceParam("keyfol",  "Key Follow",   {"Off", "Half", "Full"}, 1));
-        addParam(floatParam ("velsens", "Velocity",     0.0f, 100.0f, 40.0f, "%", 0));
-        addParam(logParam   ("fatk",    "Filt Attack",  1.0f, 5000.0f, 5.0f, "ms", 0));
-        addParam(logParam   ("fdec",    "Filt Decay",   1.0f, 5000.0f, 400.0f, "ms", 0));
-        addParam(floatParam ("fsus",    "Filt Sustain", 0.0f, 100.0f, 30.0f, "%", 0));
-        addParam(logParam   ("frel",    "Filt Release", 1.0f, 5000.0f, 300.0f, "ms", 0));
-        addParam(logParam   ("aatk",    "Amp Attack",   1.0f, 5000.0f, 3.0f, "ms", 0));
-        addParam(logParam   ("adec",    "Amp Decay",    1.0f, 5000.0f, 300.0f, "ms", 0));
-        addParam(floatParam ("asus",    "Amp Sustain",  0.0f, 100.0f, 80.0f, "%", 0));
-        addParam(logParam   ("arel",    "Amp Release",  1.0f, 5000.0f, 250.0f, "ms", 0));
+        addParam(logParam   ("cutoff",  "Cutoff",       20.0f, 18000.0f, 18000.0f, "Hz", 0));
+        addParam(floatParam ("reso",    "Resonance",    0.0f, 100.0f, 0.0f, "%", 0));
+        addParam(floatParam ("envamt",  "Env Amount",   -100.0f, 100.0f, 0.0f, "%", 0));
+        addParam(choiceParam("keyfol",  "Key Follow",   {"Off", "Half", "Full"}, 0));
+        addParam(floatParam ("velsens", "Velocity",     0.0f, 100.0f, 0.0f, "%", 0));
+        addParam(logParam   ("fatk",    "Filt Attack",  1.0f, 5000.0f, 1.0f, "ms", 0));
+        addParam(logParam   ("fdec",    "Filt Decay",   1.0f, 5000.0f, 1.0f, "ms", 0));
+        addParam(floatParam ("fsus",    "Filt Sustain", 0.0f, 100.0f, 0.0f, "%", 0));
+        addParam(logParam   ("frel",    "Filt Release", 1.0f, 5000.0f, 1.0f, "ms", 0));
+        addParam(logParam   ("aatk",    "Amp Attack",   1.0f, 5000.0f, 1.0f, "ms", 0));
+        addParam(logParam   ("adec",    "Amp Decay",    1.0f, 5000.0f, 1400.0f, "ms", 0));
+        addParam(floatParam ("asus",    "Amp Sustain",  0.0f, 100.0f, 50.0f, "%", 0));
+        addParam(logParam   ("arel",    "Amp Release",  1.0f, 5000.0f, 1400.0f, "ms", 0));
         addParam(choiceParam("lfoshp",  "LFO Shape",    {"Tri", "Saw", "Square", "Random"}, 0));
         addParam(logParam   ("lforate", "LFO Rate",     0.1f, 30.0f, 5.0f, "Hz", 2));
-        addParam(floatParam ("lfodly",  "LFO Delay",    0.0f, 3000.0f, 0.0f, "ms", 0, 0.5f));
         addParam(floatParam ("lfoamt",  "LFO Amount",   0.0f, 100.0f, 0.0f, "%", 0, 0.6f));
         addParam(floatParam ("whlamt",  "Wheel Amount", 0.0f, 100.0f, 50.0f, "%", 0, 0.6f));
         addParam(boolParam  ("wmfa",    "Mod > Freq A", true));
@@ -201,7 +115,7 @@ public:
         addParam(boolParam  ("wmpa",    "Mod > PW A",   false));
         addParam(boolParam  ("wmpb",    "Mod > PW B",   false));
         addParam(boolParam  ("wmflt",   "Mod > Filter", false));
-        addParam(floatParam ("fvel",    "Vel > Filter", 0.0f, 100.0f, 25.0f, "%", 0));
+        addParam(floatParam ("fvel",    "Vel > Filter", 0.0f, 100.0f, 0.0f, "%", 0));
         addParam(choiceParam("fmode",   "Filter Mode",  {"Low-pass", "Band-pass"}, 0));
         addParam(boolParam  ("envinv",  "Env Invert",   false));
 
@@ -219,9 +133,7 @@ public:
         addParam(floatParam("chspr",  "Chorus Spread",  0.0f, 100.0f, 60.0f, "%", 0));
         addParam(floatParam("chint",  "Chorus Intensity", 0.0f, 100.0f, 35.0f, "%", 0));
         addParam(floatParam("chmix",  "Chorus Mix",     0.0f, 100.0f, 50.0f, "%", 0));
-
         if (numParams() != kNumParams) mpc::log("Druid: parameter count mismatch (%d vs %d)", numParams(), (int)kNumParams);
-
         auto program = [this](const char* name, std::initializer_list<std::pair<int, float>> overrides)
         {
             std::vector<float> v((size_t)numParams());
@@ -233,404 +145,180 @@ public:
     }
 
     // ----- lifecycle --------------------------------------------------------
-    void prepare(double sampleRate, int /*maxBlockSize*/) override
+    ~Druid() override { if (eng_ && h_) eng_->destroy(h_); }
+
+    void prepare(double sampleRate, int) override
     {
-        sr_ = (float)sampleRate;
         fx_.prepare(sampleRate);
         lim_.prepare(sampleRate, 0.85f);
-        for (auto& v : voices_)
-        {
-            v.lad.setSampleRate(sampleRate); v.dc.setSampleRate((float)sampleRate);
-            v.fenv.setSampleRate(sampleRate); v.aenv.setSampleRate(sampleRate);
-        }
-        lfo_.setSampleRate(sampleRate);
-        controllers_.prepare(sampleRate, 10.0f);
         volume_.setTime(10.0f, sampleRate);
-        volume_.snap(dbToGain(get(kVolume)));
+        volume_.snap(dbToG(get(kVolume)) * kTrim);
+        ensureEngine();
+        for (auto& c : cache_) c = -1.0f;
+        pushAll(true);
     }
 
     void reset() override
     {
-        fx_.reset();
-        lim_.reset();
-        for (auto& v : voices_) { v.fenv.reset(); v.aenv.reset(); v.lad.reset(); v.note = -1; }
-        for (auto& g : groups_) g = Group();
-        stackN_ = 0; sustainDown_ = false;
-        lfo_.reset(); controllers_.reset();
-        volume_.snap(dbToGain(get(kVolume)));
-        lastMode_ = -1;
+        fx_.reset(); lim_.reset();
+        if (h_) { const uint8_t m[3] = {0xB0, 123, 0}; eng_->midi(h_, m, 3); }
+        volume_.snap(dbToG(get(kVolume)) * kTrim);
     }
 
-    // ----- audio ------------------------------------------------------------
     void process(mpc::ProcessContext& ctx) override
     {
-        ctx_ = &ctx;
-        updateBlockSettings(ctx);
-
+        ensureEngine();
+        pushAll(false);
+        volume_.setTarget(dbToG(get(kVolume)) * kTrim);
         float* L = ctx.outputs[0];
         float* R = ctx.numOutputs > 1 ? ctx.outputs[1] : ctx.outputs[0];
-        std::memset(L, 0, sizeof(float) * (size_t)ctx.numFrames);
-        if (R != L) std::memset(R, 0, sizeof(float) * (size_t)ctx.numFrames);
-
         int pos = 0;
         for (int e = 0; e < ctx.numMidiEvents; ++e)
         {
             const mpc::MidiEvent& ev = ctx.midi[e];
             if (ev.sampleOffset > pos) { render(L, R, pos, ev.sampleOffset); pos = ev.sampleOffset; }
-            handleMidi(ev);
+            midi(ev);
         }
         render(L, R, pos, ctx.numFrames);
-
         for (int i = 0; i < ctx.numFrames; ++i)
         {
             const float g = volume_.process();
             float l = L[i] * g, r = (R != L) ? R[i] * g : l;
             lim_.process(l, r);
-            L[i] = softClip(l);
-            if (R != L) R[i] = softClip(r);
+            L[i] = std::tanh(l);
+            if (R != L) R[i] = std::tanh(r);
         }
         if (R != L) fx_.process(L, R, ctx.numFrames, readFx());
     }
 
 private:
+    static constexpr float kTrim = 1.0f;
+    const mpc_engine_t* eng_ = nullptr;
+    void* h_ = nullptr;
+    float cache_[kNumParams];
+    mpc::dsp::Smoother volume_;
     big::ModFx fx_;
     big::BusLimiter lim_;
-    big::ModFxParams readFx() const
+    int16_t buf_[256];
+
+    void ensureEngine()
     {
-        big::ModFxParams p;
-        static const int stg[5] = {2, 4, 6, 8, 12};
-        p.phOn = getBool(kPhOn); p.phRate = get(kPhRate); p.phDepth = get(kPhDepth) * 0.01f; p.phCenter = get(kPhCenter);
-        p.phFb = get(kPhFeedback) * 0.01f; p.phStages = stg[clamp(getInt(kPhStages), 0, 4)]; p.phMix = get(kPhMix) * 0.01f;
-        p.chOn = getBool(kChOn); p.chSpeed = get(kChSpeed); p.chDepth = get(kChDepth) * 0.01f; p.chSpread = get(kChSpread) * 0.01f;
-        p.chInt = get(kChIntensity) * 0.01f; p.chMix = get(kChMix) * 0.01f;
-        return p;
+        if (h_) return;
+        eng_ = mpc_engine();
+        h_ = eng_->create(nullptr);
+        eng_->set_param(h_, "quality", "0");
+        for (auto& c : cache_) c = -1.0f;
     }
 
-    static constexpr int kNumVoices = 16;
-    static constexpr int kChunk = 64;
-    static constexpr int kCtrlMask = 15;       // control-rate update every 16 samples
-    static constexpr int kMaxHeld = 16;
-
-    struct Voice
-    {
-        Osc o1, o2;
-        Ladder lad;
-        big::VoiceAnalog an; big::DcBlock dc; float velNorm = 1.0f;
-        ADSR fenv, aenv;
-        Smoother glide;                // MIDI note number (semitones)
-        Xorshift32 rng{0x2545F491u};
-        int note = -1;
-        float velGain = 1.0f, detuneCt = 0.0f, gl = 0.7f, gr = 0.7f, gain = 1.0f;
-        float lfoFade = 0.0f, o2last = 0.0f;
-        float inc1 = 0.0f, inc2 = 0.0f, pw1 = 0.5f, pw2 = 0.5f, cutHz = 1000.0f;
-        int ctrl = 0;
-    };
-    struct Group { int note = -1; int vel = 0; bool gate = false, sustained = false; uint32_t order = 0; };
-    struct Held { int note = 0; int vel = 0; bool held = false; };
-
-    struct Settings
-    {
-        int mode = 0, maskA = 1, maskB = 1, nv = 1, groups = 16;
-        float ratioA = 1, ratioB = 1, semiB = 1, pwA = 0.5f, pwB = 0.5f;
-        bool sync = false, legato = true, bKbd = true, bLow = false;
-        float lA = 1, lB = 0, noise = 0, pmEnv = 0, pmB = 0; bool pmFreqA = false, pmPwA = false, pmFilter = false;
-        float cutoff = 3000, reso = 0.2f, envAmt = 0.4f, keyFol = 0.5f, velSens = 0.4f;
-        float lfoAmount = 0, wheelAmount = 0.5f; bool wmFA = true, wmFB = true, wmPA = false, wmPB = false, wmF = false;
-        float fVel = 0.25f, envSign = 1.0f; bool band = false;
-        float lfoDelayMs = 0, detune = 10, spread = 0.5f, portaMs = 0, bendRange = 2, drift = 0.35f;
-    } s_{};
-
-    // ----- per-block settings -------------------------------------------------
-    void updateBlockSettings(mpc::ProcessContext& ctx)
-    {
-        refreshMode();
-        static const int maskA[3] = {1, 2, 3}, maskB[4] = {1, 4, 2, 5};
-        s_.maskA = maskA[clamp(getInt(kAWave), 0, 2)]; s_.maskB = maskB[clamp(getInt(kBWave), 0, 3)];
-        s_.ratioA = std::exp2((float)(getInt(kARange) - 2)); s_.ratioB = std::exp2((float)(getInt(kBRange) - 2));
-        s_.semiB = (float)getInt(kBSemi) + get(kBFine) * 0.01f;
-        s_.pwA = get(kAPW) * 0.01f; s_.pwB = get(kBPW) * 0.01f;
-        s_.sync = getBool(kSync); s_.bKbd = getBool(kBKbd); s_.bLow = getBool(kBLow);
-        s_.lA = get(kALevel) * 0.01f; s_.lB = get(kBLevel) * 0.01f; s_.noise = get(kNoise) * 0.01f;
-        s_.pmEnv = get(kPmEnv) * 0.01f; s_.pmB = get(kPmB) * 0.01f;
-        s_.pmFreqA = getBool(kPmFreqA); s_.pmPwA = getBool(kPmPwA); s_.pmFilter = getBool(kPmFilter);
-        s_.cutoff = get(kCutoff); s_.reso = get(kReso) * 0.01f; s_.envAmt = get(kEnvAmt) * 0.01f;
-        s_.keyFol = 0.5f * (float)getInt(kKeyFollow); s_.velSens = get(kVelSens) * 0.01f;
-        s_.lfoAmount = get(kLfoAmount) * 0.01f; s_.wheelAmount = get(kWheelAmount) * 0.01f;
-        s_.wmFA = getBool(kWmFreqA); s_.wmFB = getBool(kWmFreqB); s_.wmPA = getBool(kWmPwA); s_.wmPB = getBool(kWmPwB); s_.wmF = getBool(kWmFilter);
-        s_.lfoDelayMs = get(kLfoDelay); s_.detune = get(kDetune); s_.spread = get(kSpread) * 0.01f; s_.drift = get(kDrift) * 0.01f;
-        s_.portaMs = glideKnobToMs(get(kGlide));
-        s_.fVel = get(kFilterVel) * 0.01f; s_.band = getInt(kFilterMode) == 1; s_.envSign = getBool(kEnvInvert) ? -1.0f : 1.0f;
-        s_.bendRange = (float)getInt(kBendRange);
-
-        volume_.setTarget(dbToGain(get(kVolume)));
-        lfo_.setShape(1 + getInt(kLfoShape));
-        lfo_.setFrequency(get(kLfoRate));
-
-        const float fa = get(kFAttack), fd = get(kFDecay), fs = get(kFSustain) * 0.01f, fr = get(kFRelease);
-        const float aa = get(kAAttack), ad = get(kADecay), as = get(kASustain) * 0.01f, ar = get(kARelease);
-        for (auto& v : voices_)
-        {
-            const float em = v.an.envMul(s_.drift);
-            v.aenv.set(aa * em, ad * em, as, ar * em); v.fenv.set(fa * em, fd * em, fs, fr * em);
-            v.glide.setTime(s_.portaMs, ctx.sampleRate);
-        }
-    }
-
-    void refreshMode()
-    {
-        const int mode = getInt(kMode);
-        if (mode != lastMode_) { panic(); lastMode_ = mode; }
-        s_.mode = mode;
-        s_.nv = (mode == 0) ? 1 : 5;
-        s_.groups = (mode == 0) ? kNumVoices : 1;
-        s_.legato = getBool(kLegato);
-    }
-
-
-    // ----- MIDI -------------------------------------------------------------
-    void handleMidi(const mpc::MidiEvent& ev)
-    {
-        if (ev.isNoteOn()) { if (s_.groups > 1) polyNoteOn(ev.note(), ev.velocity()); else monoNoteOn(ev.note(), ev.velocity()); }
-        else if (ev.isNoteOff()) { if (s_.groups > 1) polyNoteOff(ev.note()); else monoNoteOff(ev.note()); }
-        else if (ev.isProgramChange()) selectProgram(ev.data[1]);
-        else if (ev.isAllNotesOff()) panic();
-        else if (ev.isController() && ev.controller() == kPresetCC) selectProgram(ev.controllerValue());
-        else if (ev.isController() && ev.controller() == cc::Sustain)
-        {
-            controllers_.handle(ev);
-            const bool down = ev.controllerValue() >= 64;
-            sustainDown_ = down;
-            if (!down) pedalUp();
-        }
-        else if (ev.isPitchBend()) bendSemis_ = (float)ev.pitchBend() / 8192.0f * s_.bendRange;
-        else controllers_.handle(ev);
-    }
-
-    // Apply a built-in program from the audio thread (Plugin::setProgram would also schedule a reset()).
-    void selectProgram(int index)
-    {
-        if (index < 0 || index >= (int)programs_.size()) return;
-        currentProgram_ = index;
-        const mpc::Program& p = programs_[(size_t)index];
-        for (int k = 0; k < numParams() && k < (int)p.plainValues.size(); ++k) set(k, p.plainValues[(size_t)k]);
-        refreshMode();
-        if (ctx_) updateBlockSettings(*ctx_);
-    }
-
-    void panic()
-    {
-        for (auto& v : voices_) { v.fenv.noteOff(); v.aenv.noteOff(); }
-        for (auto& g : groups_) { g.gate = false; g.sustained = false; }
-        stackN_ = 0; sustainDown_ = false;
-    }
-
-    void releaseGroup(int g)
-    {
-        for (int k = 0; k < s_.nv; ++k) { Voice& v = voices_[g * s_.nv + k]; v.fenv.noteOff(); v.aenv.noteOff(); }
-        groups_[g].gate = false; groups_[g].sustained = false;
-    }
-
-    bool groupSounding(int g) const
-    {
-        for (int k = 0; k < s_.nv; ++k) if (voices_[g * s_.nv + k].aenv.isActive()) return true;
-        return false;
-    }
-
-    static float driftFor(int voiceIndex)
-    {
-        static const float d[8] = {-2.1f, 1.7f, -0.9f, 2.6f, -1.4f, 0.8f, 2.2f, -2.7f};
-        return d[voiceIndex & 7];
-    }
-
-    // Start (or retrigger) every voice of group g on `note`.
-    void startGroup(int g, int note, int vel, bool glideFromRinging)
-    {
-        Group& gr = groups_[g];
-        gr.note = note; gr.vel = vel; gr.gate = true; gr.sustained = false; gr.order = ++counter_;
-        const int nv = s_.nv;
-        const float velGain = lerp(1.0f, (float)vel / 127.0f, s_.velSens);
-        for (int k = 0; k < nv; ++k)
-        {
-            Voice& v = voices_[g * nv + k];
-            const bool ringing = v.aenv.isActive();
-            if (s_.mode == 0) v.detuneCt = 0.0f;
-            else v.detuneCt = ((float)k / (float)(nv - 1) * 2.0f - 1.0f) * s_.detune;
-            float pan = 0.0f;
-            if (s_.mode == 0) pan = clamp((note - 60) / 36.0f, -1.0f, 1.0f) * s_.spread * 0.6f;
-            else pan = ((float)k / (float)(nv - 1) * 2.0f - 1.0f) * s_.spread * 0.9f;
-            equalPowerPan(pan, v.gl, v.gr);
-            v.gain = 1.0f / std::sqrt((float)nv);
-            v.velGain = velGain; v.velNorm = (float)vel / 127.0f;
-            if (glideFromRinging && ringing && s_.portaMs > 0.0f) v.glide.setTarget((float)note); else v.glide.snap((float)note);
-            if (!ringing) { v.o1.ph = v.an.rng.unit(); v.o2.ph = v.an.startPhase(v.o1.ph); v.lad.reset(); v.o2last = 0.0f; v.dc.reset(); }   // free-running: random phases
-            v.note = note;
-            v.fenv.noteOn(); v.aenv.noteOn();
-            v.lfoFade = 0.0f; v.ctrl = 0;
-        }
-    }
-
-    // ----- poly / dual allocation ---------------------------------------------
-    void polyNoteOn(int note, int vel)
-    {
-        int g = -1;
-        for (int i = 0; i < s_.groups; ++i) if (groups_[i].note == note && (groups_[i].gate || groupSounding(i))) { g = i; break; }
-        if (g < 0) for (int i = 0; i < s_.groups; ++i) if (!groups_[i].gate && !groupSounding(i)) { g = i; break; }
-        if (g < 0) { uint32_t best = 0xFFFFFFFFu; for (int i = 0; i < s_.groups; ++i) if (!groups_[i].gate && groups_[i].order < best) { best = groups_[i].order; g = i; } }
-        if (g < 0) { uint32_t best = 0xFFFFFFFFu; for (int i = 0; i < s_.groups; ++i) if (groups_[i].order < best) { best = groups_[i].order; g = i; } }
-        if (g < 0) g = 0;
-        startGroup(g, note, vel, false);
-    }
-
-    void polyNoteOff(int note)
-    {
-        for (int i = 0; i < s_.groups; ++i)
-            if (groups_[i].gate && groups_[i].note == note)
-            {
-                if (sustainDown_) { groups_[i].sustained = true; groups_[i].gate = false; }
-                else releaseGroup(i);
-            }
-    }
-
-    // ----- solo / unison (one group, note stack, last-note priority) -------------
-    void monoNoteOn(int note, int vel)
-    {
-        removeHeld(note);
-        if (stackN_ == kMaxHeld) { for (int i = 1; i < kMaxHeld; ++i) stack_[i - 1] = stack_[i]; --stackN_; }
-        stack_[stackN_++] = Held{note, vel, true};
-        monoRetarget(true);
-    }
-    void monoNoteOff(int note)
-    {
-        for (int i = 0; i < stackN_; ++i)
-            if (stack_[i].note == note && stack_[i].held)
-            {
-                if (sustainDown_) stack_[i].held = false; else removeAt(i);
-                break;
-            }
-        monoRetarget(false);
-    }
-    void removeAt(int i) { for (int k = i + 1; k < stackN_; ++k) stack_[k - 1] = stack_[k]; --stackN_; }
-    void removeHeld(int note) { for (int i = 0; i < stackN_; ++i) if (stack_[i].note == note) { removeAt(i); return; } }
-
-    void pedalUp()
-    {
-        if (s_.groups > 1) { for (int i = 0; i < s_.groups; ++i) if (groups_[i].sustained) releaseGroup(i); }
-        else { for (int i = stackN_ - 1; i >= 0; --i) if (!stack_[i].held) removeAt(i); monoRetarget(false); }
-    }
-
-    void monoRetarget(bool newPress)
-    {
-        Group& g = groups_[0];
-        if (stackN_ == 0) { if (g.gate) releaseGroup(0); return; }
-        const Held& t = stack_[stackN_ - 1];
-        if (!g.gate) { startGroup(0, t.note, t.vel, true); return; }
-        const bool changed = (t.note != g.note);
-        if (changed)
-        {
-            g.note = t.note;
-            for (int k = 0; k < s_.nv; ++k)
-            {
-                Voice& v = voices_[k];
-                if (s_.portaMs > 0.0f) v.glide.setTarget((float)t.note); else v.glide.snap((float)t.note);
-                v.note = t.note;
-            }
-        }
-        if (!s_.legato && (newPress || changed))
-            for (int k = 0; k < s_.nv; ++k) { Voice& v = voices_[k]; v.fenv.noteOn(); v.aenv.noteOn(); v.lfoFade = 0.0f; v.ctrl = 0; }
-    }
-
-    // ----- render -----------------------------------------------------------
     void render(float* L, float* R, int from, int to)
     {
         while (from < to)
         {
-            const int n = (to - from) < kChunk ? (to - from) : kChunk;
-            for (int i = 0; i < n; ++i) { controllers_.tick(); lfoBuf_[i] = lfo_.process(); }
-            const float wheel = controllers_.modWheel();
-            const float modAmt = clamp(s_.lfoAmount + s_.wheelAmount * wheel, 0.0f, 1.5f);
-            for (int vi = 0; vi < kNumVoices; ++vi)
+            const int n = std::min(128, to - from);
+            eng_->render(h_, buf_, n);
+            for (int i = 0; i < n; ++i)
             {
-                Voice& v = voices_[vi];
-                if (!v.aenv.isActive()) continue;
-                renderVoice(v, L + from, (L == R) ? nullptr : R + from, n, modAmt);
+                L[from + i] = buf_[2 * i] * (1.0f / 32768.0f);
+                if (R != L) R[from + i] = buf_[2 * i + 1] * (1.0f / 32768.0f);
             }
             from += n;
         }
     }
 
-    void renderVoice(Voice& v, float* L, float* R, int n, float modAmt)
+    void midi(const mpc::MidiEvent& ev)
     {
-        const float fadeInc = s_.lfoDelayMs > 0.0f ? 1000.0f / (s_.lfoDelayMs * sr_) : 1.0f;
-        const bool audioFilt = s_.pmFilter && s_.pmB > 0.0f && s_.lB >= 0.0f;
-        const int ctrlMask = audioFilt ? 3 : kCtrlMask;
-        for (int i = 0; i < n; ++i)
-        {
-            const float fe = v.fenv.process(), ae = v.aenv.process();
-            v.lfoFade = std::min(1.0f, v.lfoFade + fadeInc);
-            const float lfo = lfoBuf_[i] * (s_.lfoDelayMs > 0.0f ? v.lfoFade : 1.0f) * modAmt;
-
-            if ((v.ctrl++ & ctrlMask) == 0)
-            {
-                v.an.tick((float)(ctrlMask + 1) / sr_);
-                const float note = v.glide.value() + v.detuneCt * 0.01f;
-                const float c1 = v.an.cents(0, s_.drift) * 0.01f, c2 = v.an.cents(1, s_.drift) * 0.01f;
-                const float common = note + bendSemis_;
-                float semA = common + c1 + (s_.wmFA ? lfo * 6.0f : 0.0f) + (s_.pmFreqA ? s_.pmEnv * fe * 12.0f : 0.0f);
-                v.inc1 = midiToHz(semA) * s_.ratioA / sr_;
-                if (s_.bLow) v.inc2 = 0.5f * std::exp2((s_.semiB + 12.0f) * 0.25f) / sr_;
-                else
-                {
-                    const float base = s_.bKbd ? common : (48.0f + bendSemis_ * 0.0f);
-                    v.inc2 = midiToHz(base + (s_.bKbd ? c2 : 0.0f) + (s_.wmFB ? lfo * 6.0f : 0.0f) + s_.semiB) * s_.ratioB / sr_;
-                }
-                v.pw1 = clamp(s_.pwA + (s_.wmPA ? lfo * 0.45f : 0.0f) + (s_.pmPwA ? s_.pmEnv * fe * 0.45f : 0.0f), 0.05f, 0.95f);
-                v.pw2 = clamp(s_.pwB + (s_.wmPB ? lfo * 0.45f : 0.0f), 0.05f, 0.95f);
-                float oct = s_.envAmt * s_.envSign * fe * 6.0f + (v.velNorm - 1.0f) * 3.0f * s_.fVel + v.an.cutoffOct(s_.drift) + (s_.wmF ? lfo * 3.0f : 0.0f) + (s_.pmFilter ? s_.pmEnv * fe * 6.0f : 0.0f)
-                          + s_.keyFol * (v.glide.value() - 60.0f) / 12.0f;
-                if (audioFilt) oct += s_.pmB * v.o2last * 3.0f;
-                v.cutHz = s_.cutoff * std::exp2(clamp(oct, -10.0f, 10.0f));
-                v.lad.set(v.cutHz, s_.reso);
-            }
-            v.glide.process();
-
-            bool wrapped = false; float frac = 0.0f;
-            const bool needA = s_.lA > 0.0f || s_.sync;
-            float y1 = 0.0f, y2 = 0.0f;
-            const float fmA = 1.0f + s_.pmB * v.o2last * (s_.pmFreqA ? 1.5f : 0.0f);
-            float pwA = v.pw1; if (s_.pmPwA) pwA = clamp(pwA + s_.pmB * v.o2last * 0.4f, 0.05f, 0.95f);
-            if (needA)
-            {
-                y1 = v.o1.tickMask(v.inc1 * fmA, s_.maskA, pwA, wrapped, frac);
-                if (s_.sync && wrapped) v.o2.ph = frac * v.inc2;
-            }
-            if (s_.lB > 0.0f || s_.pmB > 0.0f || s_.bLow) { bool w2; float f2; y2 = v.o2.tickMask(v.inc2, s_.maskB, v.pw2, w2, f2); v.o2last = y2; }
-            float x = (y1 * s_.lA + (s_.bLow ? 0.0f : y2 * s_.lB) + (s_.noise > 0.0f ? v.rng.nextBipolar() * s_.noise : 0.0f)) * 0.5f;
-            x = v.dc.process(x);
-            x = v.lad.process(x);
-            if (s_.band) x = (v.lad.tap2() - v.lad.tap4()) * 2.0f;
-
-            const float amp = ae * v.velGain * v.gain * v.an.gainMul(s_.drift);
-            const float o = x * amp * 1.6f;
-            L[i] += o * v.gl;
-            if (R) R[i] += o * v.gr;
-        }
+        uint8_t m[3] = {ev.data[0], ev.data[1], ev.data[2]};
+        eng_->midi(h_, m, 3);
     }
 
-    // ----- state ------------------------------------------------------------
-    Voice voices_[kNumVoices];
-    Group groups_[kNumVoices];
-    Held stack_[kMaxHeld];
-    int stackN_ = 0;
-    bool sustainDown_ = false;
-    int lastMode_ = -1;
-    uint32_t counter_ = 0;
-    float bendSemis_ = 0.0f;
-    float sr_ = 44100.0f;
-    LFO lfo_;
-    MidiControllers controllers_;
-    Smoother volume_;
-    float lfoBuf_[kChunk] = {0};
-    mpc::ProcessContext* ctx_ = nullptr;
+    big::ModFxParams readFx() const
+    {
+        big::ModFxParams p;
+        static const int stg[5] = {2, 4, 6, 8, 12};
+        p.phOn = getBool(kPhOn); p.phRate = get(kPhRate); p.phDepth = get(kPhDepth) * 0.01f; p.phCenter = get(kPhCenter);
+        p.phFb = get(kPhFeedback) * 0.01f; p.phStages = stg[mpc::clamp(getInt(kPhStages), 0, 4)]; p.phMix = get(kPhMix) * 0.01f;
+        p.chOn = getBool(kChOn); p.chSpeed = get(kChSpeed); p.chDepth = get(kChDepth) * 0.01f; p.chSpread = get(kChSpread) * 0.01f;
+        p.chInt = get(kChIntensity) * 0.01f; p.chMix = get(kChMix) * 0.01f;
+        return p;
+    }
+
+    // ----- Druid params -> engine program (layer A) --------------------------
+    void setKey(const char* k, int v) { char b[16]; snprintf(b, sizeof b, "%d", v); eng_->set_param(h_, k, b); }
+
+    void pushAll(bool force)
+    {
+        bool dirty = force;
+        for (int i = 0; i < kNumParams; ++i) if (i != kVolume && get(i) != cache_[i]) { dirty = true; break; }
+        if (!dirty) return;
+        for (int i = 0; i < kNumParams; ++i) cache_[i] = get(i);
+        // oscillators (osc "note" 24 = unshifted; +-12 per octave)
+        auto wave = [&](bool a, float pw) -> int
+        {
+            const int w = a ? getInt(kAWave) : getInt(kBWave);
+            const int pulse = 4 + ci(pw * 0.99f, 0, 99);
+            if (a) return w == 0 ? 1 : pulse;                       // Saw / Pulse / Saw+Pls (pulse)
+            return w == 0 ? 1 : w == 1 ? 2 : w == 2 ? pulse : 3;    // Saw / Tri / Pulse / Saw+Tri
+        };
+        setKey("osc1_freq", ci(24 + 12 * (getInt(kARange) - 2), 0, 120));
+        setKey("osc1_fine", 49);
+        setKey("osc1_shape", wave(true, (get(kAPW) - 0.0f)));
+        setKey("osc1_key", 1);
+        const bool kbd = getBool(kBKbd);
+        setKey("osc2_freq", ci(24 + 12 * (getInt(kBRange) - 2) + getInt(kBSemi), 0, 120));
+        setKey("osc2_fine", ci(50 + std::max(-50.0f, std::min(50.0f, get(kBFine))), 0, 100));
+        setKey("osc2_shape", wave(false, get(kBPW)));
+        setKey("osc2_key", kbd ? 1 : 0);
+        setKey("sync", getBool(kSync) ? 1 : 0);
+        const float a = get(kALevel), b = get(kBLevel), tot = std::max(a + b, 1.0f);
+        setKey("osc_mix", ci(127.0f * b / tot, 0, 127));
+        setKey("noise", ci(get(kNoise) * 1.27f, 0, 127));
+        setKey("slop", ci(get(kDrift) * 0.05f, 0, 5));
+        setKey("spread", ci(get(kSpread) * 1.27f, 0, 127));
+        setKey("bend_range", getInt(kBendRange));
+        // voice mode / glide
+        const bool uni = getInt(kMode) == 1, leg = getBool(kLegato);
+        const float det = get(kDetune);
+        setKey("unison", uni ? 1 : 0);
+        setKey("unison_mode", det < 3.0f ? 1 : det < 15.0f ? 2 : det < 30.0f ? 3 : 4);
+        setKey("key_mode", leg ? 4 : 5);                            // last-note priority
+        const int gl = ci(get(kGlide) * 14.0f, 0, 127);
+        setKey("glide_mode", leg ? 1 : 0);
+        setKey("osc1_glide", gl); setKey("osc2_glide", gl);
+        // filter
+        const float hz = std::max(20.0f, get(kCutoff));
+        setKey("lpf_freq", ci(12.0f * std::log2(hz / 16.351598f), 0, 164));
+        setKey("lpf_res", ci(get(kReso) * 1.27f, 0, 127));
+        static const int kf[3] = {0, 32, 64};
+        setKey("lpf_key", kf[mpc::clamp(getInt(kKeyFollow), 0, 2)]);
+        setKey("lpf_audmod", 0);
+        setKey("poles", getInt(kFilterMode) == 1 ? 0 : 1);          // band-pass -> 2-pole
+        const float sign = getBool(kEnvInvert) ? -1.0f : 1.0f;
+        setKey("fenv_amt", ci(127.0f + sign * get(kEnvAmt) * 0.01f * 55.8f, 0, 254));
+        setKey("fenv_vel", ci(get(kFilterVel) * 1.27f, 0, 127));
+        setKey("fenv_a", envIdx(get(kFAttack))); setKey("fenv_d", envIdx(get(kFDecay)));
+        setKey("fenv_s", ci(get(kFSustain) * 1.27f, 0, 127)); setKey("fenv_r", envIdx(get(kFRelease)));
+        // amp
+        setKey("vca_level", 0); setKey("vca_env", 127);
+        setKey("vca_vel", ci(get(kVelSens) * 1.27f, 0, 127));
+        setKey("aenv_a", envIdx(get(kAAttack))); setKey("aenv_d", envIdx(get(kADecay)));
+        setKey("aenv_s", ci(get(kASustain) * 1.27f, 0, 127)); setKey("aenv_r", envIdx(get(kARelease)));
+        // LFO 1 (freq / PW) and LFO 2 (filter) share rate and shape; the wheel raises their depth (LFO amount).
+        static const int shp[4] = {0, 2, 3, 4};
+        const int lf = lfoIdx(get(kLfoRate)), ls = shp[mpc::clamp(getInt(kLfoShape), 0, 3)];
+        const bool fa = getBool(kWmFreqA), fb = getBool(kWmFreqB), pa = getBool(kWmPwA), pb = getBool(kWmPwB), fl = getBool(kWmFilter);
+        const int d1 = (fa && fb) ? 3 : fa ? 1 : fb ? 2 : (pa && pb) ? 8 : pa ? 6 : pb ? 7 : 0;
+        const int amt = ci(get(kLfoAmount) * 1.27f * 0.5f, 0, 127);
+        setKey("lfo1_freq", lf); setKey("lfo1_shape", ls); setKey("lfo1_dest", d1); setKey("lfo1_amt", d1 ? amt : 0);
+        setKey("lfo2_freq", lf); setKey("lfo2_shape", ls); setKey("lfo2_dest", fl ? 9 : 0); setKey("lfo2_amt", fl ? amt : 0);
+        // wheel -> LFO amounts (LFOAll Amt, index 23)
+        setKey("wheel_dest", 23); setKey("wheel_amt", ci(127.0f + get(kWheelAmount) * 0.01f * 127.0f * 0.4f, 0, 254));
+        // poly-mod: envelope 3 (follows the filter envelope times) and the engine's osc 2 audio-mod
+        const int pd = getBool(kPmFreqA) ? 1 : getBool(kPmPwA) ? 6 : getBool(kPmFilter) ? 9 : 0;
+        setKey("env3_dest", pd); setKey("env3_amt", ci(127.0f + get(kPmEnv) * 0.01f * 60.0f, 0, 254));
+        setKey("env3_a", envIdx(get(kFAttack))); setKey("env3_d", envIdx(get(kFDecay)));
+        setKey("env3_s", 0); setKey("env3_r", envIdx(get(kFRelease)));
+        setKey("voice_vol", 127);
+    }
 };
 
 MPC_PLUGIN_ENTRY(Druid)
