@@ -53,6 +53,7 @@ public:
         kFilterVel, kFilterMode, kEnvInvert,
         kPhOn, kPhRate, kPhDepth, kPhCenter, kPhFeedback, kPhStages, kPhMix,
         kChOn, kChSpeed, kChDepth, kChSpread, kChIntensity, kChMix,
+        kPriority,
         kNumParams
     };
 
@@ -135,6 +136,7 @@ public:
         addParam(floatParam("chspr",  "Chorus Spread",  0.0f, 100.0f, 60.0f, "%", 0));
         addParam(floatParam("chint",  "Chorus Intensity", 0.0f, 100.0f, 35.0f, "%", 0));
         addParam(floatParam("chmix",  "Chorus Mix",     0.0f, 100.0f, 50.0f, "%", 0));
+        addParam(choiceParam("priority","Note Priority", {"Low", "High", "Last"}, 2));
         if (numParams() != kNumParams) mpc::log("Druid: parameter count mismatch (%d vs %d)", numParams(), (int)kNumParams);
         auto program = [this](const char* name, std::initializer_list<std::pair<int, float>> overrides)
         {
@@ -324,7 +326,7 @@ private:
         const float det = get(kDetune);
         setKey("unison", uni ? 1 : 0);
         setKey("unison_mode", det < 3.0f ? 1 : det < 15.0f ? 2 : det < 30.0f ? 3 : 4);
-        setKey("key_mode", leg ? 4 : 5);                            // last-note priority
+        setKey("key_mode", 2 * ci(getInt(kPriority), 0, 2) + (leg ? 0 : 1)); // 0 Low, 1 High, 2 Last; Legato = no retrigger
         setKey("glide_mode", leg ? 1 : 0);
         const int gl = ci(get(kGlide) * 14.0f, 0, 127);
         setKey("osc1_glide", gl); setKey("osc2_glide", gl);
@@ -363,7 +365,7 @@ private:
     {
         switch (i)
         {
-            case kMode: case kDetune: case kLegato: case kGlide: applyVoice(); break;
+            case kMode: case kDetune: case kLegato: case kGlide: case kPriority: applyVoice(); break;
             case kSpread: setKey("spread", ci(get(kSpread) * 1.27f, 0, 127)); break;
             case kBendRange: setKey("bend_range", getInt(kBendRange)); break;
             case kDrift: setKey("slop", ci(get(kDrift) * 0.05f, 0, 5)); break;

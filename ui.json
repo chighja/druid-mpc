@@ -245,7 +245,8 @@
           "widget": "knob"
         },
         {
-          "widget": "empty"
+          "param": "Note Priority",
+          "widget": "switch"
         },
         {
           "widget": "empty"
