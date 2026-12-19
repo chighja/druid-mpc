@@ -181,6 +181,10 @@ public:
         if (h_) applyPendingState();
     }
 
+    // output level trim so this plugin sits level with the rest of the BIG1990 set (-2.9 dB)
+
+    float levelTrim() const override { return 0.71614f; }
+
     void process(mpc::ProcessContext& ctx) override
     {
         ensureEngine();
